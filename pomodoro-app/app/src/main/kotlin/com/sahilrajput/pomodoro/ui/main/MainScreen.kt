@@ -55,12 +55,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -311,11 +313,18 @@ private fun TimerContent(
   onToggleShuffle: () -> Unit,
   modifier: Modifier = Modifier
 ) {
+  val uriHandler = LocalUriHandler.current
   Column(
     modifier = modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(20.dp)
   ) {
+    Text(
+      "Tasks",
+      modifier = Modifier.clickable { uriHandler.openUri("https://sahilrajput.com/home") },
+      color = MaterialTheme.colorScheme.primary,
+      style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline)
+    )
     GradientStyleSelector(state.gradientStyleIndex, onSelectGradient)
     Text(state.phase.label.uppercase(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
     Box(
