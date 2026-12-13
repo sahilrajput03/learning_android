@@ -1,0 +1,140 @@
+package com.sahilrajput.pomodoro.ui.main
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+@Composable
+fun RunningScreen(
+  viewModel: RunningRoutineViewModel,
+  modifier: Modifier = Modifier
+) {
+  val state by viewModel.uiState.collectAsStateWithLifecycle()
+  val selectedRoutine = RunningRoutines.all.first { it.id == state.selectedRoutineId }
+  var routineMenuExpanded by rememberSaveable { mutableStateOf(false) }
+
+  Column(
+    modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+    verticalArrangement = Arrangement.spacedBy(16.dp)
+  ) {
+    Text("Running routine", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+    Box {
+      OutlinedButton(
+        onClick = { routineMenuExpanded = true },
+        enabled = !state.isActive,
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Text(selectedRoutine.displayName, textAlign = TextAlign.Center)
+      }
+      DropdownMenu(
+        expanded = routineMenuExpanded,
+        onDismissRequest = { routineMenuExpanded = false }
+      ) {
+        RunningRoutines.all.forEach { routine ->
+          DropdownMenuItem(
+            text = { Text(routine.displayName) },
+            onClick = {
+              viewModel.selectRoutine(routine.id)
+              routineMenuExpanded = false
+            }
+          )
+        }
+      }
+    }
+
+    if (state.isActive) {
+      Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp)
+      ) {
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(20.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          Text(state.currentStep, style = MaterialTheme.typography.titleLarge)
+          if (state.currentLoop > 0) {
+            Text("Rep ${state.currentLoop} of ${selectedRoutine.loops}", style = MaterialTheme.typography.bodyMedium)
+          }
+          if (state.remainingSeconds > 0) {
+            Text(
+              formatRunningTime(state.remainingSeconds),
+              fontSize = 56.sp,
+              fontWeight = FontWeight.Light,
+              textAlign = TextAlign.Center
+            )
+          } else {
+            Text("Audio cue", style = MaterialTheme.typography.bodyMedium)
+          }
+        }
+      }
+    } else {
+      Text(
+        "Choose a week preset, then start. Audio cues mark brisk walk, run, walk, cooldown, and completion.",
+        style = MaterialTheme.typography.bodyMedium
+      )
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+      Button(
+        onClick = viewModel::togglePlayback,
+        modifier = Modifier.weight(1f)
+      ) {
+        Text(
+          when {
+            !state.isActive -> "Start routine"
+            state.isRunning -> "Pause"
+            else -> "Resume"
+          }
+        )
+      }
+      if (state.isActive) {
+        OutlinedButton(onClick = viewModel::stop) { Text("Stop") }
+      }
+    }
+
+    state.message?.let { message ->
+      Text(
+        message,
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (state.currentStep == "Audio error") {
+          MaterialTheme.colorScheme.error
+        } else {
+          MaterialTheme.colorScheme.primary
+        }
+      )
+    }
+  }
+}
+
+private fun formatRunningTime(seconds: Int): String =
+  "%02d:%02d".format(seconds / 60, seconds % 60)

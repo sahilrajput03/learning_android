@@ -209,6 +209,7 @@ private fun MainScreenContent(
   var showSettings by rememberSaveable { mutableStateOf(false) }
   var selectedTab by rememberSaveable { mutableStateOf(0) }
   val timeblocksViewModel: TimeblocksViewModel = viewModel()
+  val runningRoutineViewModel: RunningRoutineViewModel = viewModel()
   BackHandler(enabled = showSettings) { showSettings = false }
   Scaffold(
     modifier = modifier,
@@ -338,12 +339,7 @@ private fun MainScreenContent(
     } else if (selectedTab == 2) {
       TimeblocksScreen(timeblocksViewModel, modifier = Modifier.weight(1f))
     } else {
-      Box(
-        modifier = Modifier.weight(1f).fillMaxWidth(),
-        contentAlignment = Alignment.Center
-      ) {
-        Text("Coming soon")
-      }
+      RunningScreen(runningRoutineViewModel, modifier = Modifier.weight(1f))
     }
     }
   }
