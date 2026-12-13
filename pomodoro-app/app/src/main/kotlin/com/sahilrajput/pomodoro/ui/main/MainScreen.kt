@@ -36,11 +36,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -220,12 +220,14 @@ private fun MainScreenContent(
               when (selectedTab) {
                 0 -> "Settings"
                 1 -> "Recorder settings"
-                else -> "Timeblocks settings"
+                2 -> "Timeblocks settings"
+                else -> "Running settings"
               }
             } else when (selectedTab) {
               0 -> stringResource(R.string.app_name)
               1 -> "Recorder"
-              else -> "Timeblocks"
+              2 -> "Timeblocks"
+              else -> "Running"
             }
           )
         },
@@ -254,10 +256,31 @@ private fun MainScreenContent(
   ) { padding ->
     Column(modifier = Modifier.fillMaxSize().padding(padding)) {
     if (!showSettings) {
-      TabRow(selectedTabIndex = selectedTab) {
-        Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Pomodoro") })
-        Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Recorder") })
-        Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Timeblocks") })
+      PrimaryScrollableTabRow(
+        selectedTabIndex = selectedTab,
+        edgePadding = 0.dp,
+        minTabWidth = 64.dp
+      ) {
+        Tab(
+          selected = selectedTab == 0,
+          onClick = { selectedTab = 0 },
+          text = { Text("Pomodoro", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
+        )
+        Tab(
+          selected = selectedTab == 1,
+          onClick = { selectedTab = 1 },
+          text = { Text("Recorder", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
+        )
+        Tab(
+          selected = selectedTab == 2,
+          onClick = { selectedTab = 2 },
+          text = { Text("Timeblocks", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
+        )
+        Tab(
+          selected = selectedTab == 3,
+          onClick = { selectedTab = 3 },
+          text = { Text("Running", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
+        )
       }
     }
     if (showSettings) {
@@ -278,8 +301,15 @@ private fun MainScreenContent(
           onChooseStorageFolder = onChooseRecordingFolder,
           modifier = Modifier.weight(1f)
         )
-      } else {
+      } else if (selectedTab == 2) {
         TimeblocksSettingsScreen(timeblocksViewModel, modifier = Modifier.weight(1f))
+      } else {
+        Box(
+          modifier = Modifier.weight(1f).fillMaxWidth(),
+          contentAlignment = Alignment.Center
+        ) {
+          Text("No settings available")
+        }
       }
     } else if (selectedTab == 0) {
       TimerContent(
@@ -305,8 +335,15 @@ private fun MainScreenContent(
         onResumeRecording = onResumeRecording,
         modifier = Modifier.weight(1f)
       )
-    } else {
+    } else if (selectedTab == 2) {
       TimeblocksScreen(timeblocksViewModel, modifier = Modifier.weight(1f))
+    } else {
+      Box(
+        modifier = Modifier.weight(1f).fillMaxWidth(),
+        contentAlignment = Alignment.Center
+      ) {
+        Text("Coming soon")
+      }
     }
     }
   }

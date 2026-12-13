@@ -1,0 +1,1 @@
+Check `./pomodoro-app/AGENTS.md`.
