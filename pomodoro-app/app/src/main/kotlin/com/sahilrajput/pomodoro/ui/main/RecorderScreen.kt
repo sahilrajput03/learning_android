@@ -73,6 +73,7 @@ fun RecorderScreen(
   }
   var showDeleteSelected by rememberSaveable { mutableStateOf(false) }
   var showMovePicker by rememberSaveable { mutableStateOf(false) }
+  var moveTargetUris by remember { mutableStateOf<Set<String>>(emptySet()) }
   val destinationStack = remember { mutableStateListOf<Uri>() }
 
   Box(modifier = modifier.fillMaxSize()) {
@@ -135,6 +136,7 @@ fun RecorderScreen(
               onClick = {
                 destinationStack.clear()
                 state.rootUri?.let(destinationStack::add)
+                moveTargetUris = state.selectedUris
                 showMovePicker = true
               },
               enabled = !state.isRecording,
@@ -199,6 +201,12 @@ fun RecorderScreen(
                   val name = entry.name.substringBeforeLast('.', entry.name)
                   renameName = TextFieldValue(name, selection = TextRange(name.length))
                   renameTarget = entry
+                },
+                onMove = {
+                  destinationStack.clear()
+                  state.rootUri?.let(destinationStack::add)
+                  moveTargetUris = setOf(entry.uri.toString())
+                  showMovePicker = true
                 },
                 onDelete = { deleteTarget = entry.uri }
               )
@@ -340,9 +348,12 @@ fun RecorderScreen(
 
   if (showMovePicker) {
     val currentDestination = destinationStack.lastOrNull()
-    val movesIntoSelectedFolder = destinationStack.any { it.toString() in state.selectedUris }
+    val movesIntoSelectedFolder = destinationStack.any { it.toString() in moveTargetUris }
     AlertDialog(
-      onDismissRequest = { showMovePicker = false },
+      onDismissRequest = {
+        showMovePicker = false
+        moveTargetUris = emptySet()
+      },
       title = { Text("Move to ${currentDestination?.let(viewModel::folderName) ?: "folder"}") },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -361,11 +372,17 @@ fun RecorderScreen(
       },
       confirmButton = {
         TextButton(onClick = {
-          currentDestination?.let(viewModel::moveSelected)
+          currentDestination?.let { viewModel.moveUris(it, moveTargetUris) }
           showMovePicker = false
+          moveTargetUris = emptySet()
         }, enabled = !movesIntoSelectedFolder) { Text("Move here") }
       },
-      dismissButton = { TextButton(onClick = { showMovePicker = false }) { Text("Cancel") } }
+      dismissButton = {
+        TextButton(onClick = {
+          showMovePicker = false
+          moveTargetUris = emptySet()
+        }) { Text("Cancel") }
+      }
     )
   }
 }
@@ -429,6 +446,7 @@ private fun RecordingFileRow(
   onSelect: () -> Unit,
   onPlayPause: () -> Unit,
   onRename: () -> Unit,
+  onMove: () -> Unit,
   onDelete: () -> Unit
 ) {
   Card(shape = RoundedCornerShape(14.dp)) {
@@ -460,6 +478,12 @@ private fun RecordingFileRow(
               modifier = Modifier.height(32.dp),
               contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
             ) { Text("Rename") }
+            TextButton(
+              onClick = onMove,
+              enabled = enabled,
+              modifier = Modifier.height(32.dp),
+              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+            ) { Text("Move") }
             TextButton(
               onClick = onDelete,
               enabled = enabled,

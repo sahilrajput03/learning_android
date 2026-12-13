@@ -283,15 +283,15 @@ class RecordingViewModel(application: Application) : AndroidViewModel(applicatio
     refresh()
   }
 
-  fun moveSelected(destinationFolderUri: Uri) {
+  fun moveUris(destinationFolderUri: Uri, uris: Set<String>) {
     if (_uiState.value.isRecording) return
     val state = _uiState.value
-    if (state.playbackUri != null && state.playbackUri in state.selectedUris) stopPlayback()
+    if (state.playbackUri != null && state.playbackUri in uris) stopPlayback()
     val target = document(destinationFolderUri)
     if (target == null || !target.isDirectory) return
     var moved = 0
     var skipped = 0
-    state.selectedUris.forEach { value ->
+    uris.forEach { value ->
       val sourceUri = Uri.parse(value)
       val source = document(sourceUri) ?: return@forEach
       // fromTreeUri() creates a fresh DocumentFile whose parentFile is null;
@@ -323,7 +323,7 @@ class RecordingViewModel(application: Application) : AndroidViewModel(applicatio
       if (success) moved++
       else skipped++
     }
-    val total = state.selectedUris.size
+    val total = uris.size
     val message = if (moved == total) {
       "$moved item${if (moved == 1) "" else "s"} moved"
     } else if (moved == 0 && skipped == total) {
@@ -331,7 +331,9 @@ class RecordingViewModel(application: Application) : AndroidViewModel(applicatio
     } else {
       "Moved $moved of $total items. Some items couldn't be moved."
     }
-    _uiState.update { it.copy(selectedUris = emptySet(), message = message) }
+    _uiState.update {
+      it.copy(selectedUris = it.selectedUris - uris, message = message)
+    }
     refresh()
   }
 
