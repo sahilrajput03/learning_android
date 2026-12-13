@@ -25,7 +25,8 @@ data class RecordingEntry(
   val uri: Uri,
   val name: String,
   val isDirectory: Boolean,
-  val mimeType: String?
+  val mimeType: String?,
+  val lastModified: Long
 )
 
 data class RecordingUiState(
@@ -41,6 +42,11 @@ data class RecordingUiState(
   val isPlaybackLoading: Boolean = false,
   val message: String? = null
 )
+
+internal val recordingEntryComparator =
+  compareByDescending<RecordingEntry> { it.isDirectory }
+    .thenByDescending { it.lastModified }
+    .thenBy { it.name.lowercase() }
 
 class RecordingViewModel(application: Application) : AndroidViewModel(application) {
   private val preferences = application.getSharedPreferences("pomodoro_settings", Application.MODE_PRIVATE)
@@ -331,7 +337,7 @@ class RecordingViewModel(application: Application) : AndroidViewModel(applicatio
 
   fun listFolders(uri: Uri): List<RecordingEntry> = document(uri)?.listFiles()
     ?.filter { it.isDirectory }
-    ?.map { RecordingEntry(it.uri, it.name ?: "Folder", true, it.type) }
+    ?.map { RecordingEntry(it.uri, it.name ?: "Folder", true, it.type, it.lastModified()) }
     ?.sortedBy { it.name.lowercase() }
     .orEmpty()
 
@@ -454,9 +460,9 @@ class RecordingViewModel(application: Application) : AndroidViewModel(applicatio
         ?.mapNotNull { file ->
           val name = file.name ?: return@mapNotNull null
           if (!file.isDirectory && name.startsWith(".")) return@mapNotNull null
-          RecordingEntry(file.uri, name, file.isDirectory, file.type)
+          RecordingEntry(file.uri, name, file.isDirectory, file.type, file.lastModified())
         }
-        ?.sortedWith(compareByDescending<RecordingEntry> { it.isDirectory }.thenBy { it.name.lowercase() })
+        ?.sortedWith(recordingEntryComparator)
         .orEmpty()
       _uiState.update { state ->
         if (state.currentFolderUri == folderUri) state.copy(entries = entries) else state
