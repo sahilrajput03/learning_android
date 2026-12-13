@@ -6,16 +6,20 @@ import org.junit.Test
 
 class RunningRoutinesTest {
   @Test
-  fun presets_includeAllSixWeeksAndKeepTestSeparate() {
-    assertEquals(18, RunningRoutines.all.size)
-    assertEquals(18, RunningRoutines.all.map { it.id }.distinct().size)
+  fun presets_includeAllTwelveWeeksAndKeepTestSeparate() {
+    assertEquals(36, RunningRoutines.all.size)
+    assertEquals(36, RunningRoutines.all.map { it.id }.distinct().size)
     assertTrue(RunningRoutines.all.none { it.id == RunningRoutines.debugRoutine.id })
     assertEquals("Test", RunningRoutines.debugRoutine.displayName)
     assertEquals(1, RunningRoutines.debugRoutine.runSeconds)
     assertEquals(1, RunningRoutines.debugRoutine.walkSeconds)
     assertEquals(2, RunningRoutines.debugRoutine.loops)
-    assertEquals("Week 2 (current)", RunningRoutines.all.first { it.id == "week-2-225" }.week)
+    assertEquals("Week 2", RunningRoutines.all.first { it.id == "week-2-225" }.week)
     assertEquals(480, RunningRoutines.all.first { it.id == "week-6-825" }.runSeconds)
+    val finalPreset = RunningRoutines.all.first { it.id == "week-12-2524" }
+    assertEquals(1500, finalPreset.runSeconds)
+    assertEquals(120, finalPreset.walkSeconds)
+    assertEquals(4, finalPreset.loops)
   }
 
   @Test
