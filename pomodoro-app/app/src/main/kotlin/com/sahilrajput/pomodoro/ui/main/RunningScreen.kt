@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +31,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun RunningScreen(
@@ -42,6 +46,7 @@ fun RunningScreen(
   } else {
     RunningRoutines.all.first { it.id == state.selectedRoutineId }
   }
+  val visibleCompletedRuns = completedRunsForMode(state.completedRuns, state.debugMode)
   var routineMenuExpanded by rememberSaveable { mutableStateOf(false) }
 
   Column(
@@ -174,6 +179,41 @@ fun RunningScreen(
       }
     }
 
+    Text(
+      if (state.debugMode) "Completed Test runs" else "Completed runs",
+      style = MaterialTheme.typography.titleMedium
+    )
+    if (visibleCompletedRuns.isEmpty()) {
+      Text(
+        if (state.debugMode) "No completed Test runs yet." else "No completed runs yet.",
+        style = MaterialTheme.typography.bodyMedium
+      )
+    } else {
+      visibleCompletedRuns.forEach { log ->
+        Card(
+          modifier = Modifier.fillMaxWidth(),
+          shape = RoundedCornerShape(14.dp)
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(log.routineName, style = MaterialTheme.typography.titleSmall)
+              Text(
+                formatRunningLogDate(log.completedAtMillis),
+                style = MaterialTheme.typography.bodySmall
+              )
+            }
+            TextButton(onClick = { viewModel.deleteCompletedRun(log.id) }) {
+              Text("Delete")
+            }
+          }
+        }
+      }
+    }
+
     state.message?.let { message ->
       Text(
         message,
@@ -190,3 +230,6 @@ fun RunningScreen(
 
 private fun formatRunningTime(seconds: Int): String =
   "%02d:%02d".format(seconds / 60, seconds % 60)
+
+private fun formatRunningLogDate(timestamp: Long): String =
+  SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.getDefault()).format(Date(timestamp))

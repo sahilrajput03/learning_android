@@ -8,10 +8,11 @@ data class RunningRoutine(
   val runSeconds: Int,
   val walkSeconds: Int,
   val loops: Int,
+  val day: Int? = null,
   val name: String? = null
 ) {
   val displayName: String
-    get() = name ?: "$week · ${formatDuration(runSeconds)} run / ${formatDuration(walkSeconds)} walk × $loops"
+    get() = name ?: "$week${day?.let { " · Day $it" }.orEmpty()} · ${formatDuration(runSeconds)} run / ${formatDuration(walkSeconds)} walk × $loops"
 
   private fun formatDuration(seconds: Int): String =
     if (seconds % 60 == 0) "${seconds / 60}m" else "${seconds}s"
@@ -21,42 +22,42 @@ object RunningRoutines {
   val debugRoutine = RunningRoutine("test", "Test", 1, 1, 2, name = "Test")
 
   val all = listOf(
-    RunningRoutine("week-1-125", "Week 1", 60, 120, 5),
-    RunningRoutine("week-1-225", "Week 1", 120, 120, 5),
-    RunningRoutine("week-1-324", "Week 1", 180, 120, 4),
-    RunningRoutine("week-2-225", "Week 2", 120, 120, 5),
-    RunningRoutine("week-2-325", "Week 2", 180, 120, 5),
-    RunningRoutine("week-2-424", "Week 2", 240, 120, 4),
-    RunningRoutine("week-3-325", "Week 3", 180, 120, 5),
-    RunningRoutine("week-3-424", "Week 3", 240, 120, 4),
-    RunningRoutine("week-3-525", "Week 3", 300, 120, 5),
-    RunningRoutine("week-4-424", "Week 4", 240, 120, 4),
-    RunningRoutine("week-4-525", "Week 4", 300, 120, 5),
-    RunningRoutine("week-4-624", "Week 4", 360, 120, 4),
-    RunningRoutine("week-5-525", "Week 5", 300, 120, 5),
-    RunningRoutine("week-5-624", "Week 5", 360, 120, 4),
-    RunningRoutine("week-5-725", "Week 5", 420, 120, 5),
-    RunningRoutine("week-6-624", "Week 6", 360, 120, 4),
-    RunningRoutine("week-6-725", "Week 6", 420, 120, 5),
-    RunningRoutine("week-6-825", "Week 6", 480, 120, 5),
-    RunningRoutine("week-7-725", "Week 7", 420, 120, 5),
-    RunningRoutine("week-7-824", "Week 7", 480, 120, 4),
-    RunningRoutine("week-7-925", "Week 7", 540, 120, 5),
-    RunningRoutine("week-8-824", "Week 8", 480, 120, 4),
-    RunningRoutine("week-8-925", "Week 8", 540, 120, 5),
-    RunningRoutine("week-8-1024", "Week 8", 600, 120, 4),
-    RunningRoutine("week-9-925", "Week 9", 540, 120, 5),
-    RunningRoutine("week-9-1024", "Week 9", 600, 120, 4),
-    RunningRoutine("week-9-1224", "Week 9", 720, 120, 4),
-    RunningRoutine("week-10-1024", "Week 10", 600, 120, 4),
-    RunningRoutine("week-10-1224", "Week 10", 720, 120, 4),
-    RunningRoutine("week-10-1524", "Week 10", 900, 120, 4),
-    RunningRoutine("week-11-1224", "Week 11", 720, 120, 4),
-    RunningRoutine("week-11-1524", "Week 11", 900, 120, 4),
-    RunningRoutine("week-11-2024", "Week 11", 1200, 120, 4),
-    RunningRoutine("week-12-1524", "Week 12", 900, 120, 4),
-    RunningRoutine("week-12-2024", "Week 12", 1200, 120, 4),
-    RunningRoutine("week-12-2524", "Week 12", 1500, 120, 4)
+    RunningRoutine("week-1-125", "Week 1", 60, 120, 5, day = 1),
+    RunningRoutine("week-1-225", "Week 1", 120, 120, 5, day = 2),
+    RunningRoutine("week-1-324", "Week 1", 180, 120, 4, day = 3),
+    RunningRoutine("week-2-225", "Week 2", 120, 120, 5, day = 1),
+    RunningRoutine("week-2-325", "Week 2", 180, 120, 5, day = 2),
+    RunningRoutine("week-2-424", "Week 2", 240, 120, 4, day = 3),
+    RunningRoutine("week-3-325", "Week 3", 180, 120, 5, day = 1),
+    RunningRoutine("week-3-424", "Week 3", 240, 120, 4, day = 2),
+    RunningRoutine("week-3-525", "Week 3", 300, 120, 5, day = 3),
+    RunningRoutine("week-4-424", "Week 4", 240, 120, 4, day = 1),
+    RunningRoutine("week-4-525", "Week 4", 300, 120, 5, day = 2),
+    RunningRoutine("week-4-624", "Week 4", 360, 120, 4, day = 3),
+    RunningRoutine("week-5-525", "Week 5", 300, 120, 5, day = 1),
+    RunningRoutine("week-5-624", "Week 5", 360, 120, 4, day = 2),
+    RunningRoutine("week-5-725", "Week 5", 420, 120, 5, day = 3),
+    RunningRoutine("week-6-624", "Week 6", 360, 120, 4, day = 1),
+    RunningRoutine("week-6-725", "Week 6", 420, 120, 5, day = 2),
+    RunningRoutine("week-6-825", "Week 6", 480, 120, 5, day = 3),
+    RunningRoutine("week-7-725", "Week 7", 420, 120, 5, day = 1),
+    RunningRoutine("week-7-824", "Week 7", 480, 120, 4, day = 2),
+    RunningRoutine("week-7-925", "Week 7", 540, 120, 5, day = 3),
+    RunningRoutine("week-8-824", "Week 8", 480, 120, 4, day = 1),
+    RunningRoutine("week-8-925", "Week 8", 540, 120, 5, day = 2),
+    RunningRoutine("week-8-1024", "Week 8", 600, 120, 4, day = 3),
+    RunningRoutine("week-9-925", "Week 9", 540, 120, 5, day = 1),
+    RunningRoutine("week-9-1024", "Week 9", 600, 120, 4, day = 2),
+    RunningRoutine("week-9-1224", "Week 9", 720, 120, 4, day = 3),
+    RunningRoutine("week-10-1024", "Week 10", 600, 120, 4, day = 1),
+    RunningRoutine("week-10-1224", "Week 10", 720, 120, 4, day = 2),
+    RunningRoutine("week-10-1524", "Week 10", 900, 120, 4, day = 3),
+    RunningRoutine("week-11-1224", "Week 11", 720, 120, 4, day = 1),
+    RunningRoutine("week-11-1524", "Week 11", 900, 120, 4, day = 2),
+    RunningRoutine("week-11-2024", "Week 11", 1200, 120, 4, day = 3),
+    RunningRoutine("week-12-1524", "Week 12", 900, 120, 4, day = 1),
+    RunningRoutine("week-12-2024", "Week 12", 1200, 120, 4, day = 2),
+    RunningRoutine("week-12-2524", "Week 12", 1500, 120, 4, day = 3)
   )
 }
 

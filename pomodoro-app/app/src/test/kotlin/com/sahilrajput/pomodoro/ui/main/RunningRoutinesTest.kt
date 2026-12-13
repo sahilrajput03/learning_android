@@ -9,6 +9,12 @@ class RunningRoutinesTest {
   fun presets_includeAllTwelveWeeksAndKeepTestSeparate() {
     assertEquals(36, RunningRoutines.all.size)
     assertEquals(36, RunningRoutines.all.map { it.id }.distinct().size)
+    (1..12).forEach { week ->
+      assertEquals(
+        listOf(1, 2, 3),
+        RunningRoutines.all.filter { it.week == "Week $week" }.map { it.day }
+      )
+    }
     assertTrue(RunningRoutines.all.none { it.id == RunningRoutines.debugRoutine.id })
     assertEquals("Test", RunningRoutines.debugRoutine.displayName)
     assertEquals(1, RunningRoutines.debugRoutine.runSeconds)
@@ -54,5 +60,15 @@ class RunningRoutinesTest {
     val intervals = steps.filterIsInstance<RunningIntervalStep>()
 
     assertEquals(listOf(1, 1, 1, 1, 1, 1), intervals.map { it.durationSeconds })
+  }
+
+  @Test
+  fun completedRunLogsAreSeparatedByDebugMode() {
+    val regularRun = RunningRoutineLog("regular", "week-1-125", "Week 1 · Day 1", 1, false)
+    val testRun = RunningRoutineLog("test", "test", "Test", 2, true)
+    val logs = listOf(regularRun, testRun)
+
+    assertEquals(listOf(regularRun), completedRunsForMode(logs, debugMode = false))
+    assertEquals(listOf(testRun), completedRunsForMode(logs, debugMode = true))
   }
 }

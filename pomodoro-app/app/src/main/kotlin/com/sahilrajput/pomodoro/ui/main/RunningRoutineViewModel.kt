@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.update
 data class RunningRoutineUiState(
   val selectedRoutineId: String = RunningRoutines.all.first().id,
   val debugMode: Boolean = false,
+  val completedRuns: List<RunningRoutineLog> = emptyList(),
   val isActive: Boolean = false,
   val isRunning: Boolean = false,
   val currentStep: String = "Ready",
@@ -29,7 +30,10 @@ data class RunningRoutineUiState(
 )
 
 class RunningRoutineViewModel(application: Application) : AndroidViewModel(application) {
-  private val _uiState = MutableStateFlow(RunningRoutineUiState())
+  private val logStore = RunningRoutineLogStore(application)
+  private val _uiState = MutableStateFlow(
+    RunningRoutineUiState(completedRuns = logStore.load())
+  )
   val uiState: StateFlow<RunningRoutineUiState> = _uiState.asStateFlow()
   private var steps: List<RunningRoutineStep> = emptyList()
   private var stepIndex = 0
@@ -68,6 +72,11 @@ class RunningRoutineViewModel(application: Application) : AndroidViewModel(appli
         message = null
       )
     }
+  }
+
+  fun deleteCompletedRun(logId: String) {
+    val completedRuns = logStore.delete(logId)
+    _uiState.update { it.copy(completedRuns = completedRuns) }
   }
 
   fun togglePlayback() {
@@ -233,6 +242,19 @@ class RunningRoutineViewModel(application: Application) : AndroidViewModel(appli
   }
 
   private fun finishRoutine() {
+    val state = _uiState.value
+    val routine = if (state.debugMode) {
+      RunningRoutines.debugRoutine
+    } else {
+      RunningRoutines.all.first { it.id == state.selectedRoutineId }
+    }
+    val completedRuns = logStore.add(
+      RunningRoutineLogStore.newLog(
+        routine = routine,
+        completedAtMillis = System.currentTimeMillis(),
+        debugMode = state.debugMode
+      )
+    )
     timerJob?.cancel()
     timerJob = null
     releasePlayer()
@@ -246,6 +268,7 @@ class RunningRoutineViewModel(application: Application) : AndroidViewModel(appli
         currentStep = "Complete",
         currentStageNumber = it.totalStages,
         remainingSeconds = 0,
+        completedRuns = completedRuns,
         message = "You are free now."
       )
     }
