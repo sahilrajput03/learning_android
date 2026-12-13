@@ -3,9 +3,12 @@ package com.sahilrajput.pomodoro.ui.main
 import android.app.Application
 import android.content.Intent
 import android.media.MediaPlayer
+import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import org.json.JSONException
+import java.io.IOException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -19,6 +22,9 @@ data class RunningRoutineUiState(
   val selectedRoutineId: String = RunningRoutines.all.first().id,
   val debugMode: Boolean = false,
   val completedRuns: List<RunningRoutineLog> = emptyList(),
+  val logFolderUri: String? = null,
+  val logFolderName: String? = null,
+  val logStorageError: String? = null,
   val isActive: Boolean = false,
   val isRunning: Boolean = false,
   val currentStep: String = "Ready",
@@ -31,8 +37,14 @@ data class RunningRoutineUiState(
 
 class RunningRoutineViewModel(application: Application) : AndroidViewModel(application) {
   private val logStore = RunningRoutineLogStore(application)
+  private val initialLogLoad = loadInitialLogs()
   private val _uiState = MutableStateFlow(
-    RunningRoutineUiState(completedRuns = logStore.load())
+    RunningRoutineUiState(
+      completedRuns = initialLogLoad.logs,
+      logFolderUri = logStore.selectedFolderUri,
+      logFolderName = logStore.selectedFolderName(),
+      logStorageError = initialLogLoad.error
+    )
   )
   val uiState: StateFlow<RunningRoutineUiState> = _uiState.asStateFlow()
   private var steps: List<RunningRoutineStep> = emptyList()
@@ -75,8 +87,46 @@ class RunningRoutineViewModel(application: Application) : AndroidViewModel(appli
   }
 
   fun deleteCompletedRun(logId: String) {
-    val completedRuns = logStore.delete(logId)
-    _uiState.update { it.copy(completedRuns = completedRuns) }
+    val completedRuns = try {
+      logStore.delete(logId)
+    } catch (error: IOException) {
+      reportLogStorageError("Could not delete the completed run", error)
+      return
+    } catch (error: JSONException) {
+      reportLogStorageError("Could not read the running log", error)
+      return
+    } catch (error: SecurityException) {
+      reportLogStorageError("Could not access the running log", error)
+      return
+    }
+    _uiState.update { it.copy(completedRuns = completedRuns, logStorageError = null) }
+  }
+
+  fun setLogFolder(folderUri: Uri) {
+    val completedRuns = try {
+      logStore.setFolder(folderUri)
+    } catch (error: IOException) {
+      reportLogStorageError("Could not save running.json", error)
+      return
+    } catch (error: JSONException) {
+      reportLogStorageError("Could not read the existing running.json", error)
+      return
+    } catch (error: SecurityException) {
+      reportLogStorageError("Could not access the selected folder", error)
+      return
+    }
+    _uiState.update {
+      it.copy(
+        completedRuns = completedRuns,
+        logFolderUri = folderUri.toString(),
+        logFolderName = logStore.selectedFolderName(),
+        logStorageError = null
+      )
+    }
+  }
+
+  fun showLogStorageError(message: String) {
+    _uiState.update { it.copy(logStorageError = message) }
   }
 
   fun togglePlayback() {
@@ -248,13 +298,7 @@ class RunningRoutineViewModel(application: Application) : AndroidViewModel(appli
     } else {
       RunningRoutines.all.first { it.id == state.selectedRoutineId }
     }
-    val completedRuns = logStore.add(
-      RunningRoutineLogStore.newLog(
-        routine = routine,
-        completedAtMillis = System.currentTimeMillis(),
-        debugMode = state.debugMode
-      )
-    )
+    val completedRuns = saveCompletedRun(state, routine)
     timerJob?.cancel()
     timerJob = null
     releasePlayer()
@@ -271,6 +315,32 @@ class RunningRoutineViewModel(application: Application) : AndroidViewModel(appli
         completedRuns = completedRuns,
         message = "You are free now."
       )
+    }
+  }
+
+  private fun saveCompletedRun(
+    state: RunningRoutineUiState,
+    routine: RunningRoutine
+  ): List<RunningRoutineLog> {
+    return try {
+      logStore.add(
+        RunningRoutineLogStore.newLog(
+          routine = routine,
+          completedAtMillis = System.currentTimeMillis(),
+          debugMode = state.debugMode
+        )
+      ).also {
+        _uiState.update { current -> current.copy(logStorageError = null) }
+      }
+    } catch (error: IOException) {
+      reportLogStorageError("Routine completed, but could not save its log", error)
+      state.completedRuns
+    } catch (error: JSONException) {
+      reportLogStorageError("Routine completed, but could not save its log", error)
+      state.completedRuns
+    } catch (error: SecurityException) {
+      reportLogStorageError("Routine completed, but could not save its log", error)
+      state.completedRuns
     }
   }
 
@@ -346,10 +416,32 @@ class RunningRoutineViewModel(application: Application) : AndroidViewModel(appli
     )
   }
 
+  private fun loadInitialLogs(): LogLoadResult {
+    return try {
+      LogLoadResult(logStore.load())
+    } catch (error: IOException) {
+      LogLoadResult(emptyList(), "Could not load running.json: ${error.message}")
+    } catch (error: JSONException) {
+      LogLoadResult(emptyList(), "Could not parse running.json: ${error.message}")
+    } catch (error: SecurityException) {
+      LogLoadResult(emptyList(), "Could not access the selected log folder: ${error.message}")
+    }
+  }
+
+  private fun reportLogStorageError(action: String, error: Exception) {
+    val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+    showLogStorageError("$action: $detail")
+  }
+
   override fun onCleared() {
     timerJob?.cancel()
     releasePlayer()
     stopKeepAlive()
     super.onCleared()
   }
+
+  private data class LogLoadResult(
+    val logs: List<RunningRoutineLog>,
+    val error: String? = null
+  )
 }

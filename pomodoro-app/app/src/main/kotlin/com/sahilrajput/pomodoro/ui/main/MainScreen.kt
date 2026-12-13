@@ -210,6 +210,24 @@ private fun MainScreenContent(
   var selectedTab by rememberSaveable { mutableStateOf(0) }
   val timeblocksViewModel: TimeblocksViewModel = viewModel()
   val runningRoutineViewModel: RunningRoutineViewModel = viewModel()
+  val context = LocalContext.current
+  val runningLogFolderPickerLauncher = rememberLauncherForActivityResult(
+    ActivityResultContracts.OpenDocumentTree()
+  ) { uri ->
+    if (uri != null) {
+      try {
+        context.contentResolver.takePersistableUriPermission(
+          uri,
+          Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        )
+        runningRoutineViewModel.setLogFolder(uri)
+      } catch (error: SecurityException) {
+        runningRoutineViewModel.showLogStorageError(
+          "Could not keep access to the selected folder: ${error.message ?: "Permission denied."}"
+        )
+      }
+    }
+  }
   BackHandler(enabled = showSettings) { showSettings = false }
   Scaffold(
     modifier = modifier,
@@ -305,12 +323,11 @@ private fun MainScreenContent(
       } else if (selectedTab == 2) {
         TimeblocksSettingsScreen(timeblocksViewModel, modifier = Modifier.weight(1f))
       } else {
-        Box(
-          modifier = Modifier.weight(1f).fillMaxWidth(),
-          contentAlignment = Alignment.Center
-        ) {
-          Text("No settings available")
-        }
+        RunningRoutineSettingsScreen(
+          viewModel = runningRoutineViewModel,
+          onChooseFolder = { runningLogFolderPickerLauncher.launch(null) },
+          modifier = Modifier.weight(1f)
+        )
       }
     } else if (selectedTab == 0) {
       TimerContent(

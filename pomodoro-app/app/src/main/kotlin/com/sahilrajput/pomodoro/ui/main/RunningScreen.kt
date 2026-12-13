@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -82,7 +83,8 @@ fun RunningScreen(
       }
       DropdownMenu(
         expanded = routineMenuExpanded,
-        onDismissRequest = { routineMenuExpanded = false }
+        onDismissRequest = { routineMenuExpanded = false },
+        modifier = Modifier.widthIn(min = 320.dp)
       ) {
         RunningRoutines.all.forEach { routine ->
           DropdownMenuItem(
@@ -94,6 +96,17 @@ fun RunningScreen(
           )
         }
       }
+    }
+    Text(
+      if (state.logFolderUri == null) {
+        "Choose a folder in Running settings to save history to running.json. Until then, logs stay in app storage."
+      } else {
+        "Run history is saved to running.json in ${state.logFolderName ?: "the selected folder"}."
+      },
+      style = MaterialTheme.typography.bodySmall
+    )
+    state.logStorageError?.let { error ->
+      Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
 
     if (state.isActive) {
@@ -224,6 +237,40 @@ fun RunningScreen(
           MaterialTheme.colorScheme.primary
         }
       )
+    }
+  }
+}
+
+@Composable
+fun RunningRoutineSettingsScreen(
+  viewModel: RunningRoutineViewModel,
+  onChooseFolder: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+  Column(
+    modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+    verticalArrangement = Arrangement.spacedBy(16.dp)
+  ) {
+    Text("Running log storage", style = MaterialTheme.typography.titleLarge)
+    Text(
+      "Completed running sessions are saved in running.json. Choose a folder where the app can create and update this file.",
+      style = MaterialTheme.typography.bodyMedium
+    )
+    Text(
+      if (state.logFolderUri == null) {
+        "No folder selected. Existing app-stored logs will be copied when you choose one."
+      } else {
+        "Current folder: ${state.logFolderName ?: "Selected folder"}/running.json"
+      },
+      style = MaterialTheme.typography.bodyMedium
+    )
+    Button(onClick = onChooseFolder) {
+      Text(if (state.logFolderUri == null) "Choose folder" else "Change folder")
+    }
+    state.logStorageError?.let { error ->
+      Text(error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
     }
   }
 }
