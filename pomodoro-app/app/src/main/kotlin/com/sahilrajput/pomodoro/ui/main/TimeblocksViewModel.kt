@@ -135,6 +135,49 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
     })
   }
 
+  fun renameFolder(folder: String, name: String): Boolean {
+    val cleanName = name.trim().trim('/')
+    if (cleanName.isBlank() || cleanName.contains('/')) {
+      showMessage("Enter a folder name without a slash.")
+      return false
+    }
+    val parent = folder.substringBeforeLast('/', "")
+    val renamedFolder = if (parent.isBlank()) cleanName else "$parent/$cleanName"
+    val folders = _uiState.value.folders
+    if (folder !in folders) {
+      showMessage("Folder no longer exists.")
+      return false
+    }
+    if (renamedFolder != folder && renamedFolder in folders) {
+      showMessage("A folder with that name already exists here.")
+      return false
+    }
+    if (renamedFolder == folder) return true
+
+    val oldPrefix = "$folder/"
+    val newPrefix = "$renamedFolder/"
+    mutateData(transform = { data ->
+      data.copy(
+        folders = data.folders.map { path ->
+          when {
+            path == folder -> renamedFolder
+            path.startsWith(oldPrefix) -> newPrefix + path.removePrefix(oldPrefix)
+            else -> path
+          }
+        },
+        timers = data.timers.map { timer ->
+          when {
+            timer.folder == folder -> timer.copy(folder = renamedFolder)
+            timer.folder.startsWith(oldPrefix) ->
+              timer.copy(folder = newPrefix + timer.folder.removePrefix(oldPrefix))
+            else -> timer
+          }
+        }
+      )
+    })
+    return true
+  }
+
   fun deleteFolder(folder: String) {
     if (folder.isBlank()) {
       showMessage("The root folder cannot be deleted.")

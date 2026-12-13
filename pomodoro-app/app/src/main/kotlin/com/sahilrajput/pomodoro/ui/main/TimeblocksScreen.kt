@@ -87,13 +87,17 @@ fun TimeblocksScreen(
     mutableStateOf(TextFieldValue(""))
   }
   var deleteFolder by remember { mutableStateOf<String?>(null) }
+  var renameFolder by remember { mutableStateOf<String?>(null) }
+  var renameFolderName by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+    mutableStateOf(TextFieldValue(""))
+  }
   var deleteTimer by remember { mutableStateOf<Timeblock?>(null) }
   var changeTimeTimer by remember { mutableStateOf<Timeblock?>(null) }
   var moveTimer by remember { mutableStateOf<Timeblock?>(null) }
   var scheduleTimer by remember { mutableStateOf<Timeblock?>(null) }
   var pendingNotificationAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-  LaunchedEffect(showCreateFolder) {
-    if (showCreateFolder) {
+  LaunchedEffect(showCreateFolder, renameFolder) {
+    if (showCreateFolder || renameFolder != null) {
       folderNameFocusRequester.requestFocus()
       keyboardController?.show()
     }
@@ -181,6 +185,11 @@ fun TimeblocksScreen(
                   TextButton(onClick = { currentFolder = folder }) {
                     Text("Open", style = MaterialTheme.typography.labelMedium)
                   }
+                  TextButton(onClick = {
+                    val name = folder.substringAfterLast('/')
+                    renameFolderName = TextFieldValue(name, selection = TextRange(name.length))
+                    renameFolder = folder
+                  }) { Text("Rename") }
                   TextButton(onClick = { deleteFolder = folder }) {
                     Text("Delete", color = MaterialTheme.colorScheme.error)
                   }
@@ -250,6 +259,36 @@ fun TimeblocksScreen(
       },
       dismissButton = { TextButton(onClick = { showCreateFolder = false }) { Text("Cancel") }
       }
+    )
+  }
+  renameFolder?.let { folder ->
+    AlertDialog(
+      onDismissRequest = { renameFolder = null },
+      title = { Text("Rename folder") },
+      text = {
+        OutlinedTextField(
+          value = renameFolderName,
+          onValueChange = { renameFolderName = it },
+          modifier = Modifier.focusRequester(folderNameFocusRequester),
+          label = { Text("Folder name") },
+          singleLine = true
+        )
+      },
+      confirmButton = {
+        TextButton(onClick = {
+          val oldPrefix = "$folder/"
+          if (viewModel.renameFolder(folder, renameFolderName.text)) {
+            val parent = parentFolder(folder)
+            val cleanName = renameFolderName.text.trim().trim('/')
+            val updatedFolder = if (parent.isBlank()) cleanName else "$parent/$cleanName"
+            if (currentFolder == folder || currentFolder.startsWith(oldPrefix)) {
+              currentFolder = updatedFolder + currentFolder.removePrefix(folder)
+            }
+            renameFolder = null
+          }
+        }) { Text("Save") }
+      },
+      dismissButton = { TextButton(onClick = { renameFolder = null }) { Text("Cancel") } }
     )
   }
   deleteFolder?.let { folder ->
