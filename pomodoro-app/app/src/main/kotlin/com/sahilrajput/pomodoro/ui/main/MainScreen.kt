@@ -208,6 +208,7 @@ private fun MainScreenContent(
 ) {
   var showSettings by rememberSaveable { mutableStateOf(false) }
   var selectedTab by rememberSaveable { mutableStateOf(0) }
+  val timeblocksViewModel: TimeblocksViewModel = viewModel()
   BackHandler(enabled = showSettings) { showSettings = false }
   Scaffold(
     modifier = modifier,
@@ -216,8 +217,16 @@ private fun MainScreenContent(
         title = {
           Text(
             if (showSettings) {
-              if (selectedTab == 0) "Settings" else "Recorder settings"
-            } else if (selectedTab == 0) stringResource(R.string.app_name) else "Recorder"
+              when (selectedTab) {
+                0 -> "Settings"
+                1 -> "Recorder settings"
+                else -> "Timeblocks settings"
+              }
+            } else when (selectedTab) {
+              0 -> stringResource(R.string.app_name)
+              1 -> "Recorder"
+              else -> "Timeblocks"
+            }
           )
         },
         navigationIcon = {
@@ -248,6 +257,7 @@ private fun MainScreenContent(
       TabRow(selectedTabIndex = selectedTab) {
         Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Pomodoro") })
         Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Recorder") })
+        Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Timeblocks") })
       }
     }
     if (showSettings) {
@@ -262,12 +272,14 @@ private fun MainScreenContent(
           onResetSessionData = onResetSessionData,
           modifier = Modifier.weight(1f)
         )
-      } else {
+      } else if (selectedTab == 1) {
         RecorderSettingsContent(
           storageFolderUri = recordingFolderUri,
           onChooseStorageFolder = onChooseRecordingFolder,
           modifier = Modifier.weight(1f)
         )
+      } else {
+        TimeblocksSettingsScreen(timeblocksViewModel, modifier = Modifier.weight(1f))
       }
     } else if (selectedTab == 0) {
       TimerContent(
@@ -284,7 +296,7 @@ private fun MainScreenContent(
         onToggleShuffle = onToggleShuffle,
         modifier = Modifier.weight(1f)
       )
-    } else {
+    } else if (selectedTab == 1) {
       RecorderScreen(
         storageFolderUri = recordingFolderUri,
         onStartRecording = onStartRecording,
@@ -293,6 +305,8 @@ private fun MainScreenContent(
         onResumeRecording = onResumeRecording,
         modifier = Modifier.weight(1f)
       )
+    } else {
+      TimeblocksScreen(timeblocksViewModel, modifier = Modifier.weight(1f))
     }
     }
   }

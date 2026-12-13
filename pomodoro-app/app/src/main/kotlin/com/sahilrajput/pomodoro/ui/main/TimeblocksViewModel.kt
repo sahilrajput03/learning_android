@@ -1,0 +1,462 @@
+package com.sahilrajput.pomodoro.ui.main
+
+import android.app.Application
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+data class PendingTimeblockSchedule(val timerId: String, val atMillis: Long)
+
+data class TimeblocksUiState(
+  val storageUri: String? = null,
+  val folders: List<String> = listOf(""),
+  val timers: List<Timeblock> = emptyList(),
+  val timerSoundUri: String? = null,
+  val scheduleSoundUri: String? = null,
+  val timerSoundName: String = "Default alarm",
+  val scheduleSoundName: String = "Default alarm",
+  val isLoading: Boolean = false,
+  val message: String? = null,
+  val pendingSchedule: PendingTimeblockSchedule? = null
+)
+
+class TimeblocksViewModel(application: Application) : AndroidViewModel(application) {
+  private val preferences = application.getSharedPreferences(PREFERENCES, Application.MODE_PRIVATE)
+  private val storage = TimeblockStorage(application)
+  private val storageMutex = Mutex()
+  private var lastExpiredRefreshMillis = 0L
+  private val _uiState = MutableStateFlow(
+    TimeblocksUiState(
+      storageUri = preferences.getString(KEY_STORAGE_URI, null),
+      timerSoundUri = preferences.getString(KEY_TIMER_SOUND_URI, null),
+      scheduleSoundUri = preferences.getString(KEY_SCHEDULE_SOUND_URI, null),
+      timerSoundName = soundName(preferences.getString(KEY_TIMER_SOUND_URI, null), "Default alarm"),
+      scheduleSoundName = soundName(preferences.getString(KEY_SCHEDULE_SOUND_URI, null), "Default alarm")
+    )
+  )
+  val uiState: StateFlow<TimeblocksUiState> = _uiState.asStateFlow()
+  private var ticker: Job? = null
+
+  init {
+    load(restoreAlarms = true)
+    ticker = viewModelScope.launch {
+      while (isActive) {
+        delay(1000)
+        refreshRunningCountdowns()
+      }
+    }
+  }
+
+  fun setStorageFolder(uri: Uri) {
+    try {
+      getApplication<Application>().contentResolver.takePersistableUriPermission(
+        uri,
+        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+      )
+    } catch (error: SecurityException) {
+      showMessage("Could not keep access to the selected folder: ${error.message ?: "permission denied"}")
+      return
+    }
+    preferences.edit().putString(KEY_STORAGE_URI, uri.toString()).apply()
+    _uiState.update { it.copy(storageUri = uri.toString(), isLoading = true, message = null) }
+    load(restoreAlarms = true)
+  }
+
+  fun createTimer(
+    durationSeconds: Int,
+    repeat: Boolean,
+    folder: String,
+    name: String? = null,
+    startImmediately: Boolean = false
+  ) {
+    if (durationSeconds <= 0) {
+      showMessage("Timer duration must be at least one second.")
+      return
+    }
+    mutateData(transform = { data ->
+      val now = System.currentTimeMillis()
+      val timer = Timeblock(
+        name = name?.trim()?.takeIf { it.isNotEmpty() } ?: defaultTimeblockName(data.timers.map { it.name }),
+        durationSeconds = durationSeconds,
+        repeat = repeat,
+        folder = folder,
+        endsAtMillis = if (startImmediately) now + durationSeconds * 1000L else null
+      )
+      data.copy(timers = listOf(timer) + data.timers)
+    }, afterSave = { old, updated ->
+      if (startImmediately) {
+        val existingIds = old.timers.mapTo(mutableSetOf()) { it.id }
+        updated.timers.firstOrNull { it.id !in existingIds }?.let {
+          TimeblockAlarms.scheduleFinish(getApplication(), it, TimeblockAlarms.canScheduleExact(getApplication()))
+        }
+      }
+    })
+  }
+
+  fun createFolder(name: String, parent: String) {
+    val cleanName = name.trim().trim('/')
+    if (cleanName.isBlank() || cleanName.contains('/')) {
+      showMessage("Enter a folder name without a slash.")
+      return
+    }
+    val path = if (parent.isBlank()) cleanName else "$parent/$cleanName"
+    mutateData(transform = { data ->
+      if (path in data.folders) data else data.copy(folders = data.folders + path)
+    })
+  }
+
+  fun deleteFolder(folder: String) {
+    if (folder.isBlank()) {
+      showMessage("The root folder cannot be deleted.")
+      return
+    }
+    val folderPrefix = "$folder/"
+    val deletedTimerIds = _uiState.value.timers
+      .filter { it.folder == folder || it.folder.startsWith(folderPrefix) }
+      .map { it.id }
+    if (_uiState.value.pendingSchedule?.timerId?.let { it in deletedTimerIds } == true) cancelPendingSchedule()
+    mutateData(
+      transform = { data ->
+        data.copy(
+          folders = data.folders.filterNot { it == folder || it.startsWith(folderPrefix) },
+          timers = data.timers.filterNot { it.folder == folder || it.folder.startsWith(folderPrefix) }
+        )
+      },
+      afterSave = { old, updated ->
+        val remainingIds = updated.timers.mapTo(mutableSetOf()) { it.id }
+        old.timers.filterNot { it.id in remainingIds }
+          .forEach { TimeblockAlarms.cancel(getApplication(), it.id) }
+      }
+    )
+  }
+
+  fun renameTimer(timerId: String, name: String) {
+    val cleanName = name.trim()
+    if (cleanName.isBlank()) {
+      showMessage("Timer name cannot be empty.")
+      return
+    }
+    mutateData(transform = { data ->
+      data.copy(timers = data.timers.map { if (it.id == timerId) it.copy(name = cleanName) else it })
+    })
+  }
+
+  fun changeTimerDuration(timerId: String, durationSeconds: Int) {
+    if (durationSeconds <= 0) {
+      showMessage("Timer duration must be at least one second.")
+      return
+    }
+    val now = System.currentTimeMillis()
+    mutateData(
+      transform = { data ->
+        data.copy(timers = data.timers.map { timer ->
+          if (timer.id != timerId) return@map timer
+          when {
+            timer.scheduledAtMillis != null ->
+              timer.copy(durationSeconds = durationSeconds, remainingSeconds = durationSeconds)
+            timer.endsAtMillis != null -> {
+              val oldRemainingMillis = (timer.endsAtMillis - now).coerceAtLeast(0)
+              val elapsedMillis = (timer.durationSeconds * 1000L - oldRemainingMillis)
+                .coerceIn(0, timer.durationSeconds * 1000L)
+              val newRemainingMillis = durationSeconds * 1000L - elapsedMillis
+              if (newRemainingMillis <= 0) {
+                timer.copy(durationSeconds = durationSeconds, remainingSeconds = 0, endsAtMillis = null)
+              } else {
+                timer.copy(
+                  durationSeconds = durationSeconds,
+                  remainingSeconds = ((newRemainingMillis + 999) / 1000).toInt(),
+                  endsAtMillis = now + newRemainingMillis
+                )
+              }
+            }
+            timer.remainingSeconds in 1 until timer.durationSeconds -> {
+              val elapsedSeconds = timer.durationSeconds - timer.remainingSeconds
+              val remainingSeconds = (durationSeconds - elapsedSeconds).coerceAtLeast(0)
+              timer.copy(durationSeconds = durationSeconds, remainingSeconds = remainingSeconds)
+            }
+            else -> timer.copy(durationSeconds = durationSeconds, remainingSeconds = durationSeconds)
+          }
+        })
+      },
+      afterSave = { _, updated ->
+        TimeblockAlarms.cancel(getApplication(), timerId)
+        updated.timers.firstOrNull { it.id == timerId }?.let { timer ->
+          val exact = TimeblockAlarms.canScheduleExact(getApplication())
+          when {
+            timer.scheduledAtMillis != null -> TimeblockAlarms.scheduleStart(getApplication(), timer, exact)
+            timer.endsAtMillis != null -> TimeblockAlarms.scheduleFinish(getApplication(), timer, exact)
+          }
+        }
+      }
+    )
+  }
+
+  fun deleteTimer(timerId: String) {
+    if (_uiState.value.pendingSchedule?.timerId == timerId) cancelPendingSchedule()
+    mutateData(
+      transform = { data -> data.copy(timers = data.timers.filterNot { it.id == timerId }) },
+      afterSave = { _, _ -> TimeblockAlarms.cancel(getApplication(), timerId) }
+    )
+  }
+
+  fun moveTimer(timerId: String, folder: String) {
+    mutateData(transform = { data ->
+      data.copy(timers = data.timers.map { if (it.id == timerId) it.copy(folder = folder) else it })
+    })
+  }
+
+  fun setRepeat(timerId: String, repeat: Boolean) {
+    mutateData(transform = { data ->
+      data.copy(timers = data.timers.map { if (it.id == timerId) it.copy(repeat = repeat) else it })
+    })
+  }
+
+  fun startTimer(timerId: String) {
+    mutateData(transform = { data ->
+      data.copy(timers = data.timers.map { timer ->
+        if (timer.id != timerId) timer else {
+          val remaining = timer.remainingSeconds.takeIf { it > 0 } ?: timer.durationSeconds
+          timer.copy(
+            scheduledAtMillis = null,
+            remainingSeconds = remaining,
+            endsAtMillis = System.currentTimeMillis() + remaining * 1000L
+          )
+        }
+      })
+    }, afterSave = { old, updated ->
+      old.timers.firstOrNull { it.id == timerId }?.let { TimeblockAlarms.cancel(getApplication(), it.id) }
+      updated.timers.firstOrNull { it.id == timerId }?.let {
+        TimeblockAlarms.scheduleFinish(getApplication(), it, TimeblockAlarms.canScheduleExact(getApplication()))
+      }
+    })
+  }
+
+  fun pauseTimer(timerId: String) {
+    val now = System.currentTimeMillis()
+    mutateData(transform = { data ->
+      data.copy(timers = data.timers.map { timer ->
+        if (timer.id != timerId || timer.endsAtMillis == null) timer else
+          timer.copy(
+            remainingSeconds = ((timer.endsAtMillis - now + 999) / 1000).toInt().coerceAtLeast(0),
+            endsAtMillis = null
+          )
+      })
+    }, afterSave = { _, _ -> TimeblockAlarms.cancel(getApplication(), timerId) })
+  }
+
+  fun resetTimer(timerId: String) {
+    mutateData(transform = { data ->
+      data.copy(timers = data.timers.map { timer ->
+        if (timer.id == timerId) timer.copy(
+          remainingSeconds = timer.durationSeconds,
+          scheduledAtMillis = null,
+          endsAtMillis = null
+        ) else timer
+      })
+    }, afterSave = { _, _ -> TimeblockAlarms.cancel(getApplication(), timerId) })
+  }
+
+  fun scheduleTimer(timerId: String, atMillis: Long) {
+    if (atMillis <= System.currentTimeMillis()) {
+      showMessage("Choose a future date and time.")
+      return
+    }
+    if (!TimeblockAlarms.canScheduleExact(getApplication())) {
+      _uiState.update { it.copy(pendingSchedule = PendingTimeblockSchedule(timerId, atMillis)) }
+    } else {
+      applySchedule(timerId, atMillis, exact = true)
+    }
+  }
+
+  fun continuePendingScheduleInexactly() {
+    val pending = _uiState.value.pendingSchedule ?: return
+    _uiState.update { it.copy(pendingSchedule = null) }
+    applySchedule(pending.timerId, pending.atMillis, exact = false)
+  }
+
+  fun onResume() {
+    val pending = _uiState.value.pendingSchedule ?: return
+    if (TimeblockAlarms.canScheduleExact(getApplication())) {
+      _uiState.update { it.copy(pendingSchedule = null) }
+      applySchedule(pending.timerId, pending.atMillis, exact = true)
+    }
+  }
+
+  fun cancelPendingSchedule() {
+    _uiState.update { it.copy(pendingSchedule = null) }
+  }
+
+  fun setTimerSound(uri: Uri?) = setSound(uri, KEY_TIMER_SOUND_URI, timerSound = true)
+  fun setScheduleSound(uri: Uri?) = setSound(uri, KEY_SCHEDULE_SOUND_URI, timerSound = false)
+
+  fun clearMessage() {
+    _uiState.update { it.copy(message = null) }
+  }
+
+  private fun setSound(uri: Uri?, key: String, timerSound: Boolean) {
+    if (uri != null) {
+      try {
+        getApplication<Application>().contentResolver.takePersistableUriPermission(
+          uri,
+          android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+        )
+      } catch (error: SecurityException) {
+        showMessage("Could not keep access to the selected sound: ${error.message ?: "permission denied"}")
+        return
+      }
+    }
+    preferences.edit().putString(key, uri?.toString()).apply()
+    val name = soundName(uri?.toString(), "Default alarm")
+    _uiState.update {
+      if (timerSound) it.copy(timerSoundUri = uri?.toString(), timerSoundName = name)
+      else it.copy(scheduleSoundUri = uri?.toString(), scheduleSoundName = name)
+    }
+  }
+
+  private fun load(restoreAlarms: Boolean = false) {
+    val uri = _uiState.value.storageUri?.let(Uri::parse) ?: run {
+      _uiState.update { it.copy(isLoading = false, folders = listOf(""), timers = emptyList()) }
+      return
+    }
+    _uiState.update { it.copy(isLoading = true, message = null) }
+    viewModelScope.launch {
+      try {
+        val data = withContext(Dispatchers.IO) { storageMutex.withLock { storage.load(uri) } }
+        _uiState.update { it.copy(folders = data.folders, timers = data.timers, isLoading = false) }
+        if (restoreAlarms) {
+          try {
+            val exact = TimeblockAlarms.canScheduleExact(getApplication())
+            data.timers.forEach { timer ->
+              when {
+                timer.scheduledAtMillis != null -> TimeblockAlarms.scheduleStart(getApplication(), timer, exact)
+                timer.endsAtMillis != null -> TimeblockAlarms.scheduleFinish(getApplication(), timer, exact)
+              }
+            }
+          } catch (error: SecurityException) {
+            showMessage("Could not restore a timer alarm: ${error.message ?: "permission denied"}")
+          } catch (error: IllegalArgumentException) {
+            showMessage("Could not restore a timer alarm: ${error.message ?: "invalid alarm"}")
+          }
+        }
+      } catch (error: IOException) {
+        showMessage("Could not load timers.json: ${error.message ?: "storage access failed"}")
+        _uiState.update { it.copy(isLoading = false) }
+      } catch (error: SecurityException) {
+        showMessage("Could not access timers.json: ${error.message ?: "permission denied"}")
+        _uiState.update { it.copy(isLoading = false) }
+      } catch (error: org.json.JSONException) {
+        showMessage("Could not read timers.json: ${error.message ?: "invalid JSON"}")
+        _uiState.update { it.copy(isLoading = false) }
+      } catch (error: IllegalArgumentException) {
+        showMessage("Could not load timers.json: ${error.message ?: "invalid data"}")
+        _uiState.update { it.copy(isLoading = false) }
+      }
+    }
+  }
+
+  private fun mutateData(
+    transform: (TimeblockData) -> TimeblockData,
+    afterSave: (TimeblockData, TimeblockData) -> Unit = { _, _ -> }
+  ) {
+    val uri = _uiState.value.storageUri?.let(Uri::parse) ?: run {
+      showMessage("Choose a storage folder in Timeblocks settings first.")
+      return
+    }
+    viewModelScope.launch {
+      try {
+        val (oldData, newData) = withContext(Dispatchers.IO) {
+          storageMutex.withLock {
+            val old = storage.load(uri)
+            val new = transform(old)
+            storage.save(uri, new)
+            old to new
+          }
+        }
+        _uiState.update { it.copy(folders = newData.folders, timers = newData.timers, message = null) }
+        withContext(Dispatchers.IO) { afterSave(oldData, newData) }
+      } catch (error: IOException) {
+        showMessage("Could not save timers.json: ${error.message ?: "storage error"}")
+      } catch (error: SecurityException) {
+        showMessage("Could not update timer alarms or storage access: ${error.message ?: "permission denied"}")
+      } catch (error: org.json.JSONException) {
+        showMessage("Could not read timers.json: ${error.message ?: "invalid JSON"}")
+      } catch (error: IllegalArgumentException) {
+        showMessage("Could not update timer: ${error.message ?: "invalid data"}")
+      }
+    }
+  }
+
+  private fun applySchedule(timerId: String, atMillis: Long, exact: Boolean) {
+    mutateData(transform = { data ->
+      data.copy(timers = data.timers.map { timer ->
+        if (timer.id == timerId) timer.copy(
+          scheduledAtMillis = atMillis,
+          endsAtMillis = null,
+          remainingSeconds = timer.durationSeconds
+        ) else timer
+      })
+    }, afterSave = { _, updated ->
+        TimeblockAlarms.cancel(getApplication(), timerId)
+        updated.timers.firstOrNull { it.id == timerId }?.let { TimeblockAlarms.scheduleStart(getApplication(), it, exact) }
+      })
+  }
+
+  private fun refreshRunningCountdowns() {
+    val now = System.currentTimeMillis()
+    val timers = _uiState.value.timers
+    if (timers.none { it.endsAtMillis != null }) return
+    val hasExpiredTimer = timers.any { (it.endsAtMillis ?: Long.MAX_VALUE) <= now }
+    if (hasExpiredTimer && now - lastExpiredRefreshMillis >= 5000) {
+      lastExpiredRefreshMillis = now
+      load()
+    }
+    _uiState.update { state ->
+      state.copy(timers = state.timers.map { timer ->
+        val endsAt = timer.endsAtMillis ?: return@map timer
+        timer.copy(remainingSeconds = ((endsAt - now + 999) / 1000).toInt().coerceAtLeast(0))
+      })
+    }
+  }
+
+  private fun soundName(uriString: String?, fallback: String): String {
+    if (uriString == null) return fallback
+    val uri = Uri.parse(uriString)
+    return try {
+      getApplication<Application>().contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) cursor.getString(0) else uri.lastPathSegment
+      } ?: uri.lastPathSegment ?: fallback
+    } catch (_: Exception) {
+      uri.lastPathSegment ?: fallback
+    }
+  }
+
+  fun showMessage(message: String) {
+    _uiState.update { it.copy(message = message) }
+  }
+
+  override fun onCleared() {
+    ticker?.cancel()
+    super.onCleared()
+  }
+
+  private companion object {
+    const val PREFERENCES = "pomodoro_settings"
+    const val KEY_STORAGE_URI = "timeblocks_storage_uri"
+    const val KEY_TIMER_SOUND_URI = "timer_sound_uri"
+    const val KEY_SCHEDULE_SOUND_URI = "schedule_sound_uri"
+  }
+}

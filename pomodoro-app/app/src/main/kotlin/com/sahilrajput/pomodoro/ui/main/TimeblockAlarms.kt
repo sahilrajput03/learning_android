@@ -1,0 +1,231 @@
+package com.sahilrajput.pomodoro.ui.main
+
+import android.Manifest
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.net.Uri
+import android.os.Build
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.sahilrajput.pomodoro.MainActivity
+
+internal object TimeblockAlarms {
+  const val ACTION_START = "com.sahilrajput.pomodoro.timeblocks.START"
+  const val ACTION_FINISH = "com.sahilrajput.pomodoro.timeblocks.FINISH"
+  const val ACTION_RESTORE = "android.intent.action.BOOT_COMPLETED"
+
+  fun canScheduleExact(context: Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+      (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()
+
+  fun scheduleStart(context: Context, timer: Timeblock, exact: Boolean) {
+    val scheduledAt = timer.scheduledAtMillis ?: return
+    schedule(context, timer.id, ACTION_START, scheduledAt, exact)
+  }
+
+  fun scheduleFinish(context: Context, timer: Timeblock, exact: Boolean) {
+    val endsAt = timer.endsAtMillis ?: return
+    schedule(context, timer.id, ACTION_FINISH, endsAt, exact)
+  }
+
+  fun cancel(context: Context, timerId: String) {
+    cancel(context, timerId, ACTION_START)
+    cancel(context, timerId, ACTION_FINISH)
+  }
+
+  private fun schedule(context: Context, timerId: String, action: String, atMillis: Long, exact: Boolean) {
+    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    val intent = alarmIntent(context, timerId, action)
+    val pendingIntent = PendingIntent.getBroadcast(
+      context,
+      timerId.hashCode(),
+      intent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+    if (exact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+      throw SecurityException("Exact alarm access is not enabled")
+    }
+    if (exact) {
+      alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pendingIntent)
+    } else {
+      alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pendingIntent)
+    }
+  }
+
+  private fun cancel(context: Context, timerId: String, action: String) {
+    val intent = alarmIntent(context, timerId, action)
+    val pendingIntent = PendingIntent.getBroadcast(
+      context,
+      timerId.hashCode(),
+      intent,
+      PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+    ) ?: return
+    (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(pendingIntent)
+    pendingIntent.cancel()
+  }
+
+  private fun alarmIntent(context: Context, timerId: String, action: String) =
+    Intent(context, TimeblockAlarmReceiver::class.java)
+      .setAction(action)
+      .setData(Uri.parse("pomodoro-timeblocks://$action/$timerId"))
+      .putExtra(EXTRA_TIMER_ID, timerId)
+
+  const val EXTRA_TIMER_ID = "timeblock_id"
+}
+
+class TimeblockAlarmReceiver : BroadcastReceiver() {
+  override fun onReceive(context: Context, intent: Intent) {
+    val pendingResult = goAsync()
+    Thread {
+      try {
+        when (intent.action) {
+          TimeblockAlarms.ACTION_RESTORE -> restoreAlarms(context)
+          TimeblockAlarms.ACTION_START -> startScheduledTimer(context, intent.getStringExtra(TimeblockAlarms.EXTRA_TIMER_ID))
+          TimeblockAlarms.ACTION_FINISH -> finishTimer(context, intent.getStringExtra(TimeblockAlarms.EXTRA_TIMER_ID))
+        }
+      } catch (error: Exception) {
+        Log.e(TAG, "Could not process Timeblocks alarm", error)
+      } finally {
+        pendingResult.finish()
+      }
+    }.start()
+  }
+
+  private fun restoreAlarms(context: Context) {
+    val treeUri = savedTreeUri(context) ?: return
+    val data = TimeblockStorage(context).load(treeUri)
+    val exact = TimeblockAlarms.canScheduleExact(context)
+    data.timers.forEach { timer ->
+      when {
+        timer.scheduledAtMillis != null -> TimeblockAlarms.scheduleStart(context, timer, exact)
+        timer.endsAtMillis != null -> TimeblockAlarms.scheduleFinish(context, timer, exact)
+      }
+    }
+  }
+
+  private fun startScheduledTimer(context: Context, timerId: String?) {
+    val id = timerId ?: return
+    val treeUri = savedTreeUri(context) ?: return
+    val storage = TimeblockStorage(context)
+    val data = storage.load(treeUri)
+    val timer = data.timers.firstOrNull { it.id == id } ?: return
+    val scheduledAt = timer.scheduledAtMillis ?: return
+    val now = System.currentTimeMillis()
+    if (scheduledAt > now) {
+      TimeblockAlarms.scheduleStart(context, timer, TimeblockAlarms.canScheduleExact(context))
+      return
+    }
+    val running = timer.copy(
+      scheduledAtMillis = null,
+      remainingSeconds = timer.durationSeconds,
+      endsAtMillis = now + timer.durationSeconds * 1000L
+    )
+    storage.save(treeUri, data.copy(timers = data.timers.replace(running)))
+    TimeblockAlarms.scheduleFinish(context, running, TimeblockAlarms.canScheduleExact(context))
+    postTimeblockNotification(context, "Timer started", running.name, "schedule", running.id.hashCode())
+  }
+
+  private fun finishTimer(context: Context, timerId: String?) {
+    val id = timerId ?: return
+    val treeUri = savedTreeUri(context) ?: return
+    val storage = TimeblockStorage(context)
+    val data = storage.load(treeUri)
+    val timer = data.timers.firstOrNull { it.id == id } ?: return
+    val endsAt = timer.endsAtMillis ?: return
+    val now = System.currentTimeMillis()
+    if (endsAt > now) {
+      TimeblockAlarms.scheduleFinish(context, timer, TimeblockAlarms.canScheduleExact(context))
+      return
+    }
+    val next = if (timer.repeat) {
+      val durationMillis = timer.durationSeconds * 1000L
+      val elapsedCycles = ((now - endsAt) / durationMillis) + 1
+      timer.copy(endsAtMillis = endsAt + elapsedCycles * durationMillis)
+    } else {
+      timer.copy(remainingSeconds = 0, endsAtMillis = null)
+    }
+    storage.save(treeUri, data.copy(timers = data.timers.replace(next)))
+    postTimeblockNotification(context, "Timer finished", timer.name, "timer", timer.id.hashCode())
+    if (next.endsAtMillis != null) {
+      TimeblockAlarms.scheduleFinish(context, next, TimeblockAlarms.canScheduleExact(context))
+    }
+  }
+
+  private fun savedTreeUri(context: Context): Uri? =
+    context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+      .getString(KEY_STORAGE_URI, null)
+      ?.let(Uri::parse)
+
+  private fun postTimeblockNotification(
+    context: Context,
+    title: String,
+    message: String,
+    soundKey: String,
+    notificationId: Int
+  ) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+      ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    ) {
+      Log.w(TAG, "Notification permission is not granted; skipping Timeblocks notification")
+      return
+    }
+    val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+    val soundUri = preferences.getString("${soundKey}_sound_uri", null)?.let(Uri::parse)
+    val channelId = "$soundKey-${Integer.toHexString(soundUri?.toString()?.hashCode() ?: 0)}"
+    val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val channel = NotificationChannel(
+        channelId,
+        if (soundKey == "schedule") "Scheduled timer alerts" else "Timer completion alerts",
+        NotificationManager.IMPORTANCE_HIGH
+      ).apply {
+        description = if (soundKey == "schedule") "Alerts when a scheduled timer starts" else "Alerts when a timer finishes"
+        setSound(
+          soundUri ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM),
+          AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
+        )
+      }
+      notificationManager.createNotificationChannel(channel)
+    }
+    val openApp = PendingIntent.getActivity(
+      context,
+      0,
+      Intent(context, MainActivity::class.java),
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+    val builder = NotificationCompat.Builder(context, channelId)
+      .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+      .setContentTitle(title)
+      .setContentText(message)
+      .setContentIntent(openApp)
+      .setAutoCancel(true)
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setCategory(NotificationCompat.CATEGORY_ALARM)
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+      builder.setSound(soundUri ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM))
+    }
+    try {
+      NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+    } catch (error: SecurityException) {
+      Log.w(TAG, "Could not post Timeblocks notification", error)
+    }
+  }
+
+  private fun List<Timeblock>.replace(updated: Timeblock): List<Timeblock> =
+    map { if (it.id == updated.id) updated else it }
+
+  private companion object {
+    const val TAG = "TimeblockAlarm"
+    const val PREFERENCES = "pomodoro_settings"
+    const val KEY_STORAGE_URI = "timeblocks_storage_uri"
+  }
+}

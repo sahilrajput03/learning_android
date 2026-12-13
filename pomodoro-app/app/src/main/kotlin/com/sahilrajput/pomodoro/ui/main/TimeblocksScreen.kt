@@ -1,0 +1,676 @@
+package com.sahilrajput.pomodoro.ui.main
+
+import android.Manifest
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun TimeblocksScreen(
+  viewModel: TimeblocksViewModel,
+  modifier: Modifier = Modifier
+) {
+  val state by viewModel.uiState.collectAsStateWithLifecycle()
+  val context = LocalContext.current
+  val keyboardController = LocalSoftwareKeyboardController.current
+  val lifecycleOwner = LocalLifecycleOwner.current
+  val folderNameFocusRequester = remember { FocusRequester() }
+  val renameFocusRequester = remember { FocusRequester() }
+  var currentFolder by rememberSaveable { mutableStateOf("") }
+  var showCreateTimer by rememberSaveable { mutableStateOf(false) }
+  var showCreateFolder by rememberSaveable { mutableStateOf(false) }
+  var createFolderName by rememberSaveable { mutableStateOf("") }
+  var renameTimer by remember { mutableStateOf<Timeblock?>(null) }
+  var renameValue by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+    mutableStateOf(TextFieldValue(""))
+  }
+  var deleteFolder by remember { mutableStateOf<String?>(null) }
+  var deleteTimer by remember { mutableStateOf<Timeblock?>(null) }
+  var changeTimeTimer by remember { mutableStateOf<Timeblock?>(null) }
+  var moveTimer by remember { mutableStateOf<Timeblock?>(null) }
+  var scheduleTimer by remember { mutableStateOf<Timeblock?>(null) }
+  var pendingNotificationAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+  LaunchedEffect(showCreateFolder) {
+    if (showCreateFolder) {
+      folderNameFocusRequester.requestFocus()
+      keyboardController?.show()
+    }
+  }
+  LaunchedEffect(renameTimer?.id) {
+    if (renameTimer != null) {
+      renameFocusRequester.requestFocus()
+      keyboardController?.show()
+    }
+  }
+  val notificationPermissionLauncher = rememberLauncherForActivityResult(
+    ActivityResultContracts.RequestPermission()
+  ) { granted ->
+    if (!granted) viewModel.showMessage("Notifications are disabled; scheduled timers may run without an alert.")
+    pendingNotificationAction?.invoke()
+    pendingNotificationAction = null
+  }
+  val lifecycleObserver = remember(viewModel) {
+    LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) viewModel.onResume()
+    }
+  }
+  DisposableEffect(lifecycleOwner, lifecycleObserver) {
+    lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(lifecycleObserver) }
+  }
+  fun withNotificationPermission(action: () -> Unit) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+      ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    ) {
+      pendingNotificationAction = action
+      notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    } else action()
+  }
+
+  val childFolders = state.folders
+    .filter { it.isNotBlank() && parentFolder(it) == currentFolder }
+    .sorted()
+  val visibleTimers = state.timers.filter { it.folder == currentFolder }
+  Box(modifier = modifier.fillMaxSize()) {
+    Column(
+      modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      if (state.storageUri == null) {
+        Text(
+          "Choose a folder in Timeblocks settings. The app creates timers.json directly inside it; Timeblocks folders are virtual and stored in that file.",
+          style = MaterialTheme.typography.bodyMedium
+        )
+      } else {
+        if (currentFolder.isNotEmpty()) {
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { currentFolder = parentFolder(currentFolder) }) { Text("Up") }
+            Text(currentFolder, style = MaterialTheme.typography.bodyMedium)
+          }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          OutlinedButton(onClick = { createFolderName = ""; showCreateFolder = true }) { Text("New folder") }
+          Button(onClick = { showCreateTimer = true }) { Text("New timer") }
+        }
+        if (state.isLoading) {
+          Text("Loading timers…", style = MaterialTheme.typography.bodyMedium)
+        } else if (childFolders.isEmpty() && visibleTimers.isEmpty()) {
+          Text("No timers here yet. Create a timer or folder.", style = MaterialTheme.typography.bodyMedium)
+        } else {
+          LazyColumn(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            items(childFolders, key = { "folder:$it" }) { folder ->
+              Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(16.dp),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalAlignment = Alignment.CenterVertically
+                ) {
+                  Text(
+                    "📁  ${folder.substringAfterLast('/')}",
+                    modifier = Modifier.weight(1f).clickable { currentFolder = folder },
+                    fontWeight = FontWeight.Medium
+                  )
+                  TextButton(onClick = { currentFolder = folder }) {
+                    Text("Open", style = MaterialTheme.typography.labelMedium)
+                  }
+                  TextButton(onClick = { deleteFolder = folder }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                  }
+                }
+              }
+            }
+            items(visibleTimers, key = { it.id }) { timer ->
+              TimeblockCard(
+                timer = timer,
+                folders = state.folders,
+                onStart = { withNotificationPermission { viewModel.startTimer(timer.id) } },
+                onPause = { viewModel.pauseTimer(timer.id) },
+                onReset = { viewModel.resetTimer(timer.id) },
+                onRepeatChanged = { viewModel.setRepeat(timer.id, it) },
+                onChangeTime = { changeTimeTimer = timer },
+                onRename = {
+                  renameValue = TextFieldValue(timer.name, selection = TextRange(timer.name.length))
+                  renameTimer = timer
+                },
+                onDelete = { deleteTimer = timer },
+                onMove = { moveTimer = timer },
+                onSchedule = { scheduleTimer = timer }
+              )
+            }
+          }
+        }
+      }
+      state.message?.let { message ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(message, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+          TextButton(onClick = viewModel::clearMessage) { Text("Dismiss") }
+        }
+      }
+    }
+  }
+
+  if (showCreateTimer) {
+    NewTimeblockDialog(
+      onDismiss = { showCreateTimer = false },
+      onCreate = { name, seconds, repeat, startImmediately ->
+        val create = {
+          viewModel.createTimer(seconds, repeat, currentFolder, name, startImmediately)
+        }
+        if (startImmediately) withNotificationPermission(create) else create()
+        showCreateTimer = false
+      }
+    )
+  }
+  if (showCreateFolder) {
+    AlertDialog(
+      onDismissRequest = { showCreateFolder = false },
+      title = { Text("New folder") },
+      text = {
+        OutlinedTextField(
+          value = createFolderName,
+          onValueChange = { createFolderName = it },
+          modifier = Modifier.focusRequester(folderNameFocusRequester),
+          label = { Text("Folder name") },
+          singleLine = true
+        )
+      },
+      confirmButton = {
+        TextButton(onClick = {
+          viewModel.createFolder(createFolderName, currentFolder)
+          showCreateFolder = false
+        }) { Text("Create") }
+      },
+      dismissButton = { TextButton(onClick = { showCreateFolder = false }) { Text("Cancel") }
+      }
+    )
+  }
+  deleteFolder?.let { folder ->
+    AlertDialog(
+      onDismissRequest = { deleteFolder = null },
+      title = { Text("Delete folder?") },
+      text = {
+        Text("“${folder.substringAfterLast('/')}” and all timers and nested folders inside it will be permanently deleted.")
+      },
+      confirmButton = {
+        TextButton(onClick = {
+          viewModel.deleteFolder(folder)
+          deleteFolder = null
+        }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+      },
+      dismissButton = { TextButton(onClick = { deleteFolder = null }) { Text("Cancel") } }
+    )
+  }
+  renameTimer?.let { timer ->
+    AlertDialog(
+      onDismissRequest = { renameTimer = null },
+      title = { Text("Rename timer") },
+      text = {
+        OutlinedTextField(
+          value = renameValue,
+          onValueChange = { renameValue = it },
+          modifier = Modifier.focusRequester(renameFocusRequester),
+          label = { Text("Timer name") },
+          singleLine = true
+        )
+      },
+      confirmButton = {
+        TextButton(onClick = {
+          viewModel.renameTimer(timer.id, renameValue.text)
+          renameTimer = null
+        }) { Text("Save") }
+      },
+      dismissButton = { TextButton(onClick = { renameTimer = null }) { Text("Cancel") } }
+    )
+  }
+  changeTimeTimer?.let { timer ->
+    ChangeTimeDialog(
+      timer = timer,
+      onDismiss = { changeTimeTimer = null },
+      onSave = { durationSeconds ->
+        viewModel.changeTimerDuration(timer.id, durationSeconds)
+        changeTimeTimer = null
+      }
+    )
+  }
+  deleteTimer?.let { timer ->
+    AlertDialog(
+      onDismissRequest = { deleteTimer = null },
+      title = { Text("Delete timer?") },
+      text = { Text("“${timer.name}” will be permanently removed.") },
+      confirmButton = {
+        TextButton(onClick = {
+          viewModel.deleteTimer(timer.id)
+          deleteTimer = null
+        }) { Text("Delete") }
+      },
+      dismissButton = { TextButton(onClick = { deleteTimer = null }) { Text("Cancel") } }
+    )
+  }
+  moveTimer?.let { timer ->
+    AlertDialog(
+      onDismissRequest = { moveTimer = null },
+      title = { Text("Move timer") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          state.folders.sorted().forEach { folder ->
+            TextButton(
+              onClick = {
+                viewModel.moveTimer(timer.id, folder)
+                moveTimer = null
+              },
+              modifier = Modifier.fillMaxWidth()
+            ) { Text(if (folder.isBlank()) "All timers" else folder, modifier = Modifier.fillMaxWidth()) }
+          }
+        }
+      },
+      confirmButton = { TextButton(onClick = { moveTimer = null }) { Text("Cancel") }
+      }
+    )
+  }
+  scheduleTimer?.let { timer ->
+    AlertDialog(
+      onDismissRequest = { scheduleTimer = null },
+      title = { Text("Schedule timer") },
+      text = { Text("Choose the date and time when “${timer.name}” should start.") },
+      confirmButton = {
+        TextButton(onClick = {
+          scheduleTimer = null
+          withNotificationPermission {
+            showDateTimePicker(context) { atMillis -> viewModel.scheduleTimer(timer.id, atMillis) }
+          }
+        }) { Text("Choose date & time") }
+      },
+      dismissButton = { TextButton(onClick = { scheduleTimer = null }) { Text("Cancel") } }
+    )
+  }
+  state.pendingSchedule?.let { pending ->
+    AlertDialog(
+      onDismissRequest = viewModel::cancelPendingSchedule,
+      title = { Text("Allow exact alarms?") },
+      text = { Text("Android needs special access to start this timer at the selected time. You can allow exact alarms in system settings or continue with a schedule that may be delayed.") },
+      confirmButton = {
+        TextButton(onClick = {
+          try {
+            context.startActivity(
+              Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                .setData(Uri.parse("package:${context.packageName}"))
+            )
+          } catch (error: Exception) {
+            viewModel.showMessage("Could not open exact alarm settings: ${error.message ?: "settings unavailable"}")
+          }
+        }) { Text("Allow exact timing") }
+      },
+      dismissButton = {
+        Row {
+          TextButton(onClick = viewModel::cancelPendingSchedule) { Text("Cancel") }
+          TextButton(onClick = viewModel::continuePendingScheduleInexactly) { Text("Use delayed") }
+        }
+      }
+    )
+  }
+}
+
+@Composable
+private fun TimeblockCard(
+  timer: Timeblock,
+  folders: List<String>,
+  onStart: () -> Unit,
+  onPause: () -> Unit,
+  onReset: () -> Unit,
+  onRepeatChanged: (Boolean) -> Unit,
+  onChangeTime: () -> Unit,
+  onRename: () -> Unit,
+  onDelete: () -> Unit,
+  onMove: () -> Unit,
+  onSchedule: () -> Unit
+) {
+  val timerButtonPadding = PaddingValues(horizontal = 11.76.dp, vertical = 3.92.dp)
+  Card(
+    modifier = Modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(16.dp),
+    colors = CardDefaults.cardColors(
+      containerColor = if (timer.endsAtMillis != null) {
+        lerp(
+          MaterialTheme.colorScheme.surface,
+          MaterialTheme.colorScheme.primary,
+          0.20f
+        )
+      } else {
+        CardDefaults.cardColors().containerColor
+      }
+    )
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+      Text(timer.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+      Text(
+        when {
+          timer.scheduledAtMillis != null -> "Starts ${formatDateTime(timer.scheduledAtMillis)}"
+          timer.endsAtMillis != null ->
+            "Running · ${formatDuration(timer.remainingSeconds)} remaining · ${formatDuration(timer.durationSeconds)} total"
+          timer.remainingSeconds == 0 -> "Finished · ${formatDuration(timer.durationSeconds)}"
+          else -> "${formatDuration(timer.remainingSeconds)} · ${formatDuration(timer.durationSeconds)} total"
+        },
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Repeat", style = MaterialTheme.typography.bodySmall)
+        Switch(checked = timer.repeat, onCheckedChange = onRepeatChanged)
+      }
+      FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        when {
+          timer.scheduledAtMillis != null -> {
+            OutlinedButton(onClick = onReset, contentPadding = timerButtonPadding) { Text("Cancel schedule") }
+          }
+          timer.endsAtMillis != null -> Button(onClick = onPause, contentPadding = timerButtonPadding) { Text("Pause") }
+          timer.remainingSeconds == 0 -> Button(onClick = onStart, contentPadding = timerButtonPadding) { Text("Start again") }
+          else -> Button(onClick = onStart, contentPadding = timerButtonPadding) { Text(if (timer.remainingSeconds < timer.durationSeconds) "Resume" else "Start") }
+        }
+        if (timer.endsAtMillis != null || timer.remainingSeconds < timer.durationSeconds) {
+          OutlinedButton(onClick = onReset, contentPadding = timerButtonPadding) { Text("Reset") }
+        }
+        OutlinedButton(onClick = onChangeTime, contentPadding = timerButtonPadding) { Text("Change time") }
+        OutlinedButton(onClick = onRename, contentPadding = timerButtonPadding) { Text("Rename") }
+        OutlinedButton(onClick = onMove, enabled = folders.isNotEmpty(), contentPadding = timerButtonPadding) { Text("Move") }
+        if (timer.scheduledAtMillis == null) {
+          OutlinedButton(onClick = onSchedule, contentPadding = timerButtonPadding) { Text("Schedule") }
+        }
+        OutlinedButton(
+          onClick = onDelete,
+          contentPadding = timerButtonPadding,
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+        ) { Text("Delete") }
+      }
+    }
+  }
+}
+
+@Composable
+private fun ChangeTimeDialog(
+  timer: Timeblock,
+  onDismiss: () -> Unit,
+  onSave: (durationSeconds: Int) -> Unit
+) {
+  var hours by rememberSaveable(timer.id) { mutableStateOf((timer.durationSeconds / 3600).toString()) }
+  var minutes by rememberSaveable(timer.id) { mutableStateOf((timer.durationSeconds % 3600 / 60).toString()) }
+  var seconds by rememberSaveable(timer.id) { mutableStateOf((timer.durationSeconds % 60).toString()) }
+  val hoursValue = hours.toLongOrNull() ?: if (hours.isBlank()) 0 else null
+  val minutesValue = minutes.toLongOrNull() ?: if (minutes.isBlank()) 0 else null
+  val secondsValue = seconds.toLongOrNull() ?: if (seconds.isBlank()) 0 else null
+  val totalSeconds = if (
+    hoursValue == null || minutesValue == null || secondsValue == null ||
+    hoursValue > Int.MAX_VALUE / 3600L || minutesValue > Int.MAX_VALUE / 60L ||
+    secondsValue > Int.MAX_VALUE
+  ) -1 else hoursValue * 3600 + minutesValue * 60 + secondsValue
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Change timer time") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          DurationField("h", hours, { hours = it }, Modifier.weight(1f))
+          DurationField("m", minutes, { minutes = it }, Modifier.weight(1f))
+          DurationField("s", seconds, { seconds = it }, Modifier.weight(1f))
+        }
+      }
+    },
+    confirmButton = {
+      TextButton(
+        onClick = { onSave(totalSeconds.toInt()) },
+        enabled = totalSeconds in 1..Int.MAX_VALUE.toLong()
+      ) { Text("Save") }
+    },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+  )
+}
+
+@Composable
+private fun NewTimeblockDialog(
+  onDismiss: () -> Unit,
+  onCreate: (name: String, durationSeconds: Int, repeat: Boolean, startImmediately: Boolean) -> Unit
+) {
+  val minutesFocusRequester = remember { FocusRequester() }
+  val keyboardController = LocalSoftwareKeyboardController.current
+  var name by rememberSaveable { mutableStateOf("") }
+  var hours by rememberSaveable { mutableStateOf("0") }
+  var minutes by rememberSaveable { mutableStateOf("") }
+  var seconds by rememberSaveable { mutableStateOf("0") }
+  var repeat by rememberSaveable { mutableStateOf(false) }
+  LaunchedEffect(Unit) {
+    minutesFocusRequester.requestFocus()
+    keyboardController?.show()
+  }
+  val hoursValue = hours.toLongOrNull() ?: if (hours.isBlank()) 0 else null
+  val minutesValue = minutes.toLongOrNull() ?: if (minutes.isBlank()) 0 else null
+  val secondsValue = seconds.toLongOrNull() ?: if (seconds.isBlank()) 0 else null
+  val totalSeconds = if (
+    hoursValue == null || minutesValue == null || secondsValue == null ||
+    hoursValue > Int.MAX_VALUE / 3600L || minutesValue > Int.MAX_VALUE / 60L ||
+    secondsValue > Int.MAX_VALUE
+  ) -1 else hoursValue * 3600 + minutesValue * 60 + secondsValue
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("New timer") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+          value = name,
+          onValueChange = { name = it },
+          label = { Text("Timer name (optional)") },
+          singleLine = true
+        )
+        Text("Duration")
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          DurationField("h", hours, { hours = it }, Modifier.weight(1f))
+          DurationField(
+            "m",
+            minutes,
+            { minutes = it },
+            Modifier.weight(1f).focusRequester(minutesFocusRequester)
+          )
+          DurationField("s", seconds, { seconds = it }, Modifier.weight(1f))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text("Repeat when finished", modifier = Modifier.weight(1f))
+          Switch(checked = repeat, onCheckedChange = { repeat = it })
+        }
+      }
+    },
+    confirmButton = {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+          onClick = { onCreate(name, totalSeconds.toInt(), repeat, false) },
+          enabled = totalSeconds in 1..Int.MAX_VALUE.toLong()
+        ) { Text("Add") }
+        Button(
+          onClick = { onCreate(name, totalSeconds.toInt(), repeat, true) },
+          enabled = totalSeconds in 1..Int.MAX_VALUE.toLong()
+        ) { Text("Start now") }
+      }
+    },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+  )
+}
+
+@Composable
+private fun DurationField(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+  OutlinedTextField(
+    value = value,
+    onValueChange = { entered -> if (entered.all(Char::isDigit)) onChange(entered) },
+    modifier = modifier,
+    label = { Text(label) },
+    singleLine = true,
+    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number)
+  )
+}
+
+@Composable
+fun TimeblocksSettingsScreen(viewModel: TimeblocksViewModel, modifier: Modifier = Modifier) {
+  val state by viewModel.uiState.collectAsStateWithLifecycle()
+  var pickingTimerSound by remember { mutableStateOf(true) }
+  val storagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+    if (uri != null) viewModel.setStorageFolder(uri)
+  }
+  val soundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri != null) {
+      if (pickingTimerSound) viewModel.setTimerSound(uri) else viewModel.setScheduleSound(uri)
+    }
+  }
+  Column(
+    modifier = modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp),
+    verticalArrangement = Arrangement.spacedBy(18.dp)
+  ) {
+    Text("Timer storage", style = MaterialTheme.typography.titleMedium)
+    Text(
+      if (state.storageUri == null) {
+        "Choose where timers.json should live. It is created directly inside the selected folder. Timeblocks folders are virtual and stored in the JSON file."
+      } else {
+        "Saving all timers in the selected folder's timers.json"
+      },
+      style = MaterialTheme.typography.bodyMedium
+    )
+    OutlinedButton(onClick = { storagePicker.launch(null) }) {
+      Text(if (state.storageUri == null) "Choose folder" else "Change folder")
+    }
+    Text("Timer sound", style = MaterialTheme.typography.titleMedium)
+    Text(state.timerSoundName, style = MaterialTheme.typography.bodySmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      OutlinedButton(onClick = {
+        pickingTimerSound = true
+        soundPicker.launch(arrayOf("audio/*"))
+      }) { Text("Choose sound") }
+      if (state.timerSoundUri != null) {
+        OutlinedButton(onClick = { viewModel.setTimerSound(null) }) { Text("Use default") }
+      }
+    }
+    Text("Schedule sound", style = MaterialTheme.typography.titleMedium)
+    Text(state.scheduleSoundName, style = MaterialTheme.typography.bodySmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      OutlinedButton(onClick = {
+        pickingTimerSound = false
+        soundPicker.launch(arrayOf("audio/*"))
+      }) { Text("Choose sound") }
+      if (state.scheduleSoundUri != null) {
+        OutlinedButton(onClick = { viewModel.setScheduleSound(null) }) { Text("Use default") }
+      }
+    }
+    if (state.message != null) {
+      Text(state.message.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+    }
+  }
+}
+
+private fun showDateTimePicker(context: android.content.Context, onSelected: (Long) -> Unit) {
+  val initial = Calendar.getInstance()
+  DatePickerDialog(
+    context,
+    { _, year, month, day ->
+      val selected = Calendar.getInstance().apply {
+        set(Calendar.YEAR, year)
+        set(Calendar.MONTH, month)
+        set(Calendar.DAY_OF_MONTH, day)
+      }
+      TimePickerDialog(
+        context,
+        { _, hour, minute ->
+          selected.set(Calendar.HOUR_OF_DAY, hour)
+          selected.set(Calendar.MINUTE, minute)
+          selected.set(Calendar.SECOND, 0)
+          selected.set(Calendar.MILLISECOND, 0)
+          onSelected(selected.timeInMillis)
+        },
+        initial.get(Calendar.HOUR_OF_DAY),
+        initial.get(Calendar.MINUTE),
+        android.text.format.DateFormat.is24HourFormat(context)
+      ).show()
+    },
+    initial.get(Calendar.YEAR),
+    initial.get(Calendar.MONTH),
+    initial.get(Calendar.DAY_OF_MONTH)
+  ).show()
+}
+
+private fun formatDuration(seconds: Int): String {
+  val safe = seconds.coerceAtLeast(0)
+  val hours = safe / 3600
+  val minutes = safe % 3600 / 60
+  val remainder = safe % 60
+  return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, remainder)
+  else "%02d:%02d".format(minutes, remainder)
+}
+
+private fun formatDateTime(epochMillis: Long): String =
+  SimpleDateFormat("h:mm a, d MMM yyyy", Locale.getDefault()).format(Date(epochMillis))
+
+private fun parentFolder(folder: String): String = folder.substringBeforeLast('/', "")
