@@ -6,14 +6,14 @@ import org.junit.Test
 
 class RunningRoutinesTest {
   @Test
-  fun presets_includeTestAndAllSixWeeks() {
-    assertEquals(19, RunningRoutines.all.size)
-    assertEquals(19, RunningRoutines.all.map { it.id }.distinct().size)
-    val testRoutine = RunningRoutines.all.first { it.id == "test" }
-    assertEquals("Test", testRoutine.displayName)
-    assertEquals(1, testRoutine.runSeconds)
-    assertEquals(1, testRoutine.walkSeconds)
-    assertEquals(2, testRoutine.loops)
+  fun presets_includeAllSixWeeksAndKeepTestSeparate() {
+    assertEquals(18, RunningRoutines.all.size)
+    assertEquals(18, RunningRoutines.all.map { it.id }.distinct().size)
+    assertTrue(RunningRoutines.all.none { it.id == RunningRoutines.debugRoutine.id })
+    assertEquals("Test", RunningRoutines.debugRoutine.displayName)
+    assertEquals(1, RunningRoutines.debugRoutine.runSeconds)
+    assertEquals(1, RunningRoutines.debugRoutine.walkSeconds)
+    assertEquals(2, RunningRoutines.debugRoutine.loops)
     assertEquals("Week 2 (current)", RunningRoutines.all.first { it.id == "week-2-225" }.week)
     assertEquals(480, RunningRoutines.all.first { it.id == "week-6-825" }.runSeconds)
   }
@@ -30,11 +30,25 @@ class RunningRoutinesTest {
     assertEquals("Easy walk", steps[steps.lastIndex - 2].label)
     assertEquals(300, (steps[steps.lastIndex - 1] as RunningIntervalStep).durationSeconds)
     assertEquals("Run completed", steps.last().label)
+    assertEquals(0, steps.first().stageIndex)
+    assertEquals(0, steps[1].stageIndex)
+    assertEquals(1, steps[2].stageIndex)
+    assertEquals(steps[steps.lastIndex - 1].stageIndex, steps.last().stageIndex)
+    assertEquals(11, steps.last().stageIndex)
+    assertEquals(12, steps.last().stageIndex + 1)
     val intervals = steps.filterIsInstance<RunningIntervalStep>()
     assertEquals(
       listOf(300, 60, 120, 60, 120, 60, 120, 60, 120, 60, 120, 300),
       intervals.map { it.durationSeconds }
     )
     assertTrue(steps.filterIsInstance<RunningCueStep>().any { it.label == "Easy run" && it.loop == 1 })
+  }
+
+  @Test
+  fun debugModeShortensInitialAndFinalIntervals() {
+    val steps = buildRunningRoutineSteps(RunningRoutines.debugRoutine, debugMode = true)
+    val intervals = steps.filterIsInstance<RunningIntervalStep>()
+
+    assertEquals(listOf(1, 1, 1, 1, 1, 1), intervals.map { it.durationSeconds })
   }
 }

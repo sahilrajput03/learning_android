@@ -17,10 +17,13 @@ import kotlinx.coroutines.flow.update
 
 data class RunningRoutineUiState(
   val selectedRoutineId: String = RunningRoutines.all.first().id,
+  val debugMode: Boolean = false,
   val isActive: Boolean = false,
   val isRunning: Boolean = false,
   val currentStep: String = "Ready",
   val currentLoop: Int = 0,
+  val currentStageNumber: Int = 0,
+  val totalStages: Int = 0,
   val remainingSeconds: Int = 0,
   val message: String? = null
 )
@@ -34,7 +37,7 @@ class RunningRoutineViewModel(application: Application) : AndroidViewModel(appli
   private var player: MediaPlayer? = null
 
   fun selectRoutine(routineId: String) {
-    if (_uiState.value.isActive) return
+    if (_uiState.value.isActive || _uiState.value.debugMode) return
     if (RunningRoutines.all.none { it.id == routineId }) {
       _uiState.update { it.copy(message = "That running routine is unavailable.") }
       return
@@ -44,6 +47,23 @@ class RunningRoutineViewModel(application: Application) : AndroidViewModel(appli
         selectedRoutineId = routineId,
         currentStep = "Ready",
         currentLoop = 0,
+        currentStageNumber = 0,
+        totalStages = 0,
+        remainingSeconds = 0,
+        message = null
+      )
+    }
+  }
+
+  fun setDebugMode(enabled: Boolean) {
+    if (_uiState.value.isActive) return
+    _uiState.update {
+      it.copy(
+        debugMode = enabled,
+        currentStep = "Ready",
+        currentLoop = 0,
+        currentStageNumber = 0,
+        totalStages = 0,
         remainingSeconds = 0,
         message = null
       )
@@ -72,15 +92,34 @@ class RunningRoutineViewModel(application: Application) : AndroidViewModel(appli
         isRunning = false,
         currentStep = "Stopped",
         currentLoop = 0,
+        currentStageNumber = 0,
+        totalStages = 0,
         remainingSeconds = 0,
         message = "Routine stopped."
       )
     }
   }
 
+  fun previousStage() {
+    val state = _uiState.value
+    if (!state.isActive || state.currentStageNumber <= 1) return
+    seekToStage(state.currentStageNumber - 2)
+  }
+
+  fun nextStage() {
+    val state = _uiState.value
+    if (!state.isActive || state.currentStageNumber >= state.totalStages) return
+    seekToStage(state.currentStageNumber)
+  }
+
   private fun start() {
-    val routine = RunningRoutines.all.first { it.id == _uiState.value.selectedRoutineId }
-    steps = buildRunningRoutineSteps(routine)
+    val state = _uiState.value
+    val routine = if (state.debugMode) {
+      RunningRoutines.debugRoutine
+    } else {
+      RunningRoutines.all.first { it.id == state.selectedRoutineId }
+    }
+    steps = buildRunningRoutineSteps(routine, debugMode = state.debugMode)
     stepIndex = 0
     startKeepAlive()
     _uiState.update {
@@ -89,6 +128,8 @@ class RunningRoutineViewModel(application: Application) : AndroidViewModel(appli
         isRunning = true,
         currentStep = "Starting",
         currentLoop = 0,
+        currentStageNumber = 0,
+        totalStages = steps.last().stageIndex + 1,
         remainingSeconds = 0,
         message = null
       )
@@ -154,7 +195,12 @@ class RunningRoutineViewModel(application: Application) : AndroidViewModel(appli
     }
     current.start()
     _uiState.update {
-      it.copy(currentStep = step.label, currentLoop = step.loop, remainingSeconds = 0)
+      it.copy(
+        currentStep = step.label,
+        currentLoop = step.loop,
+        currentStageNumber = step.stageIndex + 1,
+        remainingSeconds = 0
+      )
     }
   }
 
@@ -165,6 +211,7 @@ class RunningRoutineViewModel(application: Application) : AndroidViewModel(appli
       it.copy(
         currentStep = step.label,
         currentLoop = step.loop,
+        currentStageNumber = step.stageIndex + 1,
         remainingSeconds = duration
       )
     }
@@ -197,6 +244,7 @@ class RunningRoutineViewModel(application: Application) : AndroidViewModel(appli
         isActive = false,
         isRunning = false,
         currentStep = "Complete",
+        currentStageNumber = it.totalStages,
         remainingSeconds = 0,
         message = "You are free now."
       )
@@ -215,10 +263,37 @@ class RunningRoutineViewModel(application: Application) : AndroidViewModel(appli
         isActive = false,
         isRunning = false,
         currentStep = "Audio error",
+        currentStageNumber = 0,
+        totalStages = 0,
         remainingSeconds = 0,
         message = "Couldn't play the \"$label\" audio cue."
       )
     }
+  }
+
+  private fun seekToStage(stageIndex: Int) {
+    val targetStepIndex = steps.indexOfFirst { it.stageIndex == stageIndex }
+    if (targetStepIndex < 0) {
+      _uiState.update { it.copy(message = "Couldn't navigate to that routine stage.") }
+      return
+    }
+
+    val wasRunning = _uiState.value.isRunning
+    timerJob?.cancel()
+    timerJob = null
+    releasePlayer()
+    stepIndex = targetStepIndex
+    val step = steps[targetStepIndex]
+    _uiState.update {
+      it.copy(
+        currentStep = step.label,
+        currentLoop = step.loop,
+        currentStageNumber = step.stageIndex + 1,
+        remainingSeconds = (step as? RunningIntervalStep)?.durationSeconds ?: 0,
+        message = null
+      )
+    }
+    if (wasRunning) executeCurrentStep()
   }
 
   private fun releasePlayer() {

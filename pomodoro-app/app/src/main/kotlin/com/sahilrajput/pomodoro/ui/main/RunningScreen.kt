@@ -16,6 +16,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,7 +37,11 @@ fun RunningScreen(
   modifier: Modifier = Modifier
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
-  val selectedRoutine = RunningRoutines.all.first { it.id == state.selectedRoutineId }
+  val selectedRoutine = if (state.debugMode) {
+    RunningRoutines.debugRoutine
+  } else {
+    RunningRoutines.all.first { it.id == state.selectedRoutineId }
+  }
   var routineMenuExpanded by rememberSaveable { mutableStateOf(false) }
 
   Column(
@@ -44,10 +49,28 @@ fun RunningScreen(
     verticalArrangement = Arrangement.spacedBy(16.dp)
   ) {
     Text("Running routine", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text("Debug mode", style = MaterialTheme.typography.titleSmall)
+        Text(
+          "Uses Test with 1-second warm-up, run/walk, and cooldown.",
+          style = MaterialTheme.typography.bodySmall
+        )
+      }
+      Switch(
+        checked = state.debugMode,
+        onCheckedChange = viewModel::setDebugMode,
+        enabled = !state.isActive
+      )
+    }
     Box {
       OutlinedButton(
         onClick = { routineMenuExpanded = true },
-        enabled = !state.isActive,
+        enabled = !state.isActive && !state.debugMode,
         modifier = Modifier.fillMaxWidth()
       ) {
         Text(selectedRoutine.displayName, textAlign = TextAlign.Center)
@@ -99,6 +122,35 @@ fun RunningScreen(
         "Choose a week preset, then start. Audio cues mark brisk walk, run, walk, cooldown, and completion.",
         style = MaterialTheme.typography.bodyMedium
       )
+    }
+
+    if (state.isActive) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        OutlinedButton(
+          onClick = viewModel::previousStage,
+          enabled = state.currentStageNumber > 1,
+          modifier = Modifier.weight(1f)
+        ) {
+          Text("Previous")
+        }
+        Text(
+          "${state.currentStageNumber} / ${state.totalStages}",
+          modifier = Modifier.weight(1f),
+          textAlign = TextAlign.Center,
+          style = MaterialTheme.typography.bodySmall
+        )
+        OutlinedButton(
+          onClick = viewModel::nextStage,
+          enabled = state.currentStageNumber < state.totalStages,
+          modifier = Modifier.weight(1f)
+        ) {
+          Text("Next")
+        }
+      }
     }
 
     Row(
