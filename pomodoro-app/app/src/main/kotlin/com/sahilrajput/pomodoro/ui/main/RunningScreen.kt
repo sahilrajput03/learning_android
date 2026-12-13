@@ -163,10 +163,10 @@ fun RunningScreen(
         )
         OutlinedButton(
           onClick = viewModel::nextStage,
-          enabled = state.currentStageNumber < state.totalStages,
+          enabled = state.currentStageNumber in 1..state.totalStages,
           modifier = Modifier.weight(1f)
         ) {
-          Text("Next")
+          Text(if (state.currentStageNumber == state.totalStages) "Finish" else "Next")
         }
       }
     }

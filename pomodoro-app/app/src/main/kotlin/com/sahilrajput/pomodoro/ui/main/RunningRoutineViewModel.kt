@@ -167,7 +167,11 @@ class RunningRoutineViewModel(application: Application) : AndroidViewModel(appli
 
   fun nextStage() {
     val state = _uiState.value
-    if (!state.isActive || state.currentStageNumber >= state.totalStages) return
+    if (!state.isActive || state.currentStageNumber <= 0) return
+    if (state.currentStageNumber >= state.totalStages) {
+      finishRoutine()
+      return
+    }
     seekToStage(state.currentStageNumber)
   }
 
@@ -293,6 +297,7 @@ class RunningRoutineViewModel(application: Application) : AndroidViewModel(appli
 
   private fun finishRoutine() {
     val state = _uiState.value
+    if (!state.isActive) return
     val routine = if (state.debugMode) {
       RunningRoutines.debugRoutine
     } else {
