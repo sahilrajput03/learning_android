@@ -21,6 +21,7 @@ import com.sahilrajput.pomodoro.MainActivity
 internal object TimeblockAlarms {
   const val ACTION_START = "com.sahilrajput.pomodoro.timeblocks.START"
   const val ACTION_FINISH = "com.sahilrajput.pomodoro.timeblocks.FINISH"
+  const val ACTION_STATE_CHANGED = "com.sahilrajput.pomodoro.timeblocks.STATE_CHANGED"
   const val ACTION_RESTORE = "android.intent.action.BOOT_COMPLETED"
 
   fun canScheduleExact(context: Context): Boolean =
@@ -131,6 +132,7 @@ class TimeblockAlarmReceiver : BroadcastReceiver() {
     )
     storage.save(treeUri, data.copy(timers = data.timers.replace(running)))
     TimeblockAlarms.scheduleFinish(context, running, TimeblockAlarms.canScheduleExact(context))
+    notifyStateChanged(context)
     postTimeblockNotification(context, "Timer started", running.name, "schedule", running.id.hashCode())
   }
 
@@ -154,6 +156,7 @@ class TimeblockAlarmReceiver : BroadcastReceiver() {
       timer.copy(remainingSeconds = 0, endsAtMillis = null)
     }
     storage.save(treeUri, data.copy(timers = data.timers.replace(next)))
+    notifyStateChanged(context)
     postTimeblockNotification(context, "Timer finished", timer.name, "timer", timer.id.hashCode())
     if (next.endsAtMillis != null) {
       TimeblockAlarms.scheduleFinish(context, next, TimeblockAlarms.canScheduleExact(context))
@@ -164,6 +167,12 @@ class TimeblockAlarmReceiver : BroadcastReceiver() {
     context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
       .getString(KEY_STORAGE_URI, null)
       ?.let(Uri::parse)
+
+  private fun notifyStateChanged(context: Context) {
+    context.sendBroadcast(
+      Intent(TimeblockAlarms.ACTION_STATE_CHANGED).setPackage(context.packageName)
+    )
+  }
 
   private fun postTimeblockNotification(
     context: Context,

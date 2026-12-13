@@ -433,7 +433,7 @@ private fun TimeblockCard(
             OutlinedButton(onClick = onReset, contentPadding = timerButtonPadding) { Text("Cancel schedule") }
           }
           timer.endsAtMillis != null -> Button(onClick = onPause, contentPadding = timerButtonPadding) { Text("Pause") }
-          timer.remainingSeconds == 0 -> Button(onClick = onStart, contentPadding = timerButtonPadding) { Text("Start again") }
+          timer.remainingSeconds == 0 -> Button(onClick = onStart, contentPadding = timerButtonPadding) { Text("Start") }
           else -> Button(onClick = onStart, contentPadding = timerButtonPadding) { Text(if (timer.remainingSeconds < timer.durationSeconds) "Resume" else "Start") }
         }
         if (timer.endsAtMillis != null || timer.remainingSeconds < timer.durationSeconds) {
@@ -632,7 +632,7 @@ fun TimeblocksSettingsScreen(viewModel: TimeblocksViewModel, modifier: Modifier 
 }
 
 private fun showDateTimePicker(context: android.content.Context, onSelected: (Long) -> Unit) {
-  val initial = Calendar.getInstance()
+  val initial = Calendar.getInstance().apply { add(Calendar.MINUTE, 1) }
   DatePickerDialog(
     context,
     { _, year, month, day ->

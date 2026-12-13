@@ -1,10 +1,15 @@
 package com.sahilrajput.pomodoro.ui.main
 
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.core.content.ContextCompat
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,6 +44,11 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
   private val storage = TimeblockStorage(application)
   private val storageMutex = Mutex()
   private var lastExpiredRefreshMillis = 0L
+  private val alarmStateReceiver = object : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+      if (intent.action == TimeblockAlarms.ACTION_STATE_CHANGED) load()
+    }
+  }
   private val _uiState = MutableStateFlow(
     TimeblocksUiState(
       storageUri = preferences.getString(KEY_STORAGE_URI, null),
@@ -52,6 +62,12 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
   private var ticker: Job? = null
 
   init {
+    ContextCompat.registerReceiver(
+      application,
+      alarmStateReceiver,
+      IntentFilter(TimeblockAlarms.ACTION_STATE_CHANGED),
+      ContextCompat.RECEIVER_NOT_EXPORTED
+    )
     load(restoreAlarms = true)
     ticker = viewModelScope.launch {
       while (isActive) {
@@ -289,6 +305,7 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun onResume() {
+    load()
     val pending = _uiState.value.pendingSchedule ?: return
     if (TimeblockAlarms.canScheduleExact(getApplication())) {
       _uiState.update { it.copy(pendingSchedule = null) }
@@ -450,6 +467,7 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
 
   override fun onCleared() {
     ticker?.cancel()
+    getApplication<Application>().unregisterReceiver(alarmStateReceiver)
     super.onCleared()
   }
 
