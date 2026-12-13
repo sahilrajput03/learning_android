@@ -27,9 +27,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -392,6 +394,7 @@ private fun TimeblockCard(
   onSchedule: () -> Unit
 ) {
   val timerButtonPadding = PaddingValues(horizontal = 11.76.dp, vertical = 3.92.dp)
+  var showOptions by remember(timer.id) { mutableStateOf(false) }
   Card(
     modifier = Modifier.fillMaxWidth(),
     shape = RoundedCornerShape(16.dp),
@@ -439,17 +442,37 @@ private fun TimeblockCard(
         if (timer.endsAtMillis != null || timer.remainingSeconds < timer.durationSeconds) {
           OutlinedButton(onClick = onReset, contentPadding = timerButtonPadding) { Text("Reset") }
         }
-        OutlinedButton(onClick = onChangeTime, contentPadding = timerButtonPadding) { Text("Change time") }
-        OutlinedButton(onClick = onRename, contentPadding = timerButtonPadding) { Text("Rename") }
-        OutlinedButton(onClick = onMove, enabled = folders.isNotEmpty(), contentPadding = timerButtonPadding) { Text("Move") }
-        if (timer.scheduledAtMillis == null) {
-          OutlinedButton(onClick = onSchedule, contentPadding = timerButtonPadding) { Text("Schedule") }
+        Box {
+          IconButton(onClick = { showOptions = true }) { Text("⋮") }
+          DropdownMenu(
+            expanded = showOptions,
+            onDismissRequest = { showOptions = false }
+          ) {
+            DropdownMenuItem(
+              text = { Text("Change time") },
+              onClick = { showOptions = false; onChangeTime() }
+            )
+            DropdownMenuItem(
+              text = { Text("Rename") },
+              onClick = { showOptions = false; onRename() }
+            )
+            DropdownMenuItem(
+              text = { Text("Move") },
+              enabled = folders.isNotEmpty(),
+              onClick = { showOptions = false; onMove() }
+            )
+            if (timer.scheduledAtMillis == null) {
+              DropdownMenuItem(
+                text = { Text("Schedule") },
+                onClick = { showOptions = false; onSchedule() }
+              )
+            }
+            DropdownMenuItem(
+              text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+              onClick = { showOptions = false; onDelete() }
+            )
+          }
         }
-        OutlinedButton(
-          onClick = onDelete,
-          contentPadding = timerButtonPadding,
-          colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-        ) { Text("Delete") }
       }
     }
   }
