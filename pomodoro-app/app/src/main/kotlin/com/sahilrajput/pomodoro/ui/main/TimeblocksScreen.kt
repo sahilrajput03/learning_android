@@ -418,11 +418,11 @@ private fun TimeblockCard(
         when {
           timer.scheduledAtMillis != null -> "Starts ${formatDateTime(timer.scheduledAtMillis)}"
           timer.endsAtMillis != null ->
-            "Running · ${formatDuration(timer.remainingSeconds)} remaining · ${formatDuration(timer.durationSeconds)} total"
+            "${formatDuration(timer.remainingSeconds)} / ${formatDuration(timer.durationSeconds)}"
           timer.remainingSeconds == 0 -> "Finished · ${formatDuration(timer.durationSeconds)}"
           timer.remainingSeconds < timer.durationSeconds ->
-            "Paused · ${formatDuration(timer.remainingSeconds)} remaining · ${formatDuration(timer.durationSeconds)} total"
-          else -> "${formatDuration(timer.durationSeconds)} total"
+            "${formatDuration(timer.remainingSeconds)} / ${formatDuration(timer.durationSeconds)}"
+          else -> formatDuration(timer.durationSeconds)
         },
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant
