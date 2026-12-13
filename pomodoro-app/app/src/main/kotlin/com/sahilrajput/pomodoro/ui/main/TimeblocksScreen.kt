@@ -13,7 +13,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -421,16 +420,17 @@ private fun TimeblockCard(
           timer.endsAtMillis != null ->
             "Running · ${formatDuration(timer.remainingSeconds)} remaining · ${formatDuration(timer.durationSeconds)} total"
           timer.remainingSeconds == 0 -> "Finished · ${formatDuration(timer.durationSeconds)}"
-          else -> "${formatDuration(timer.remainingSeconds)} · ${formatDuration(timer.durationSeconds)} total"
+          timer.remainingSeconds < timer.durationSeconds ->
+            "Paused · ${formatDuration(timer.remainingSeconds)} remaining · ${formatDuration(timer.durationSeconds)} total"
+          else -> "${formatDuration(timer.durationSeconds)} total"
         },
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant
       )
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Repeat", style = MaterialTheme.typography.bodySmall)
-        Switch(checked = timer.repeat, onCheckedChange = onRepeatChanged)
-      }
-      FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+      ) {
         when {
           timer.scheduledAtMillis != null -> {
             OutlinedButton(onClick = onReset, contentPadding = timerButtonPadding) { Text("Cancel schedule") }
@@ -441,6 +441,14 @@ private fun TimeblockCard(
         }
         if (timer.endsAtMillis != null || timer.remainingSeconds < timer.durationSeconds) {
           OutlinedButton(onClick = onReset, contentPadding = timerButtonPadding) { Text("Reset") }
+        }
+        Row(
+          modifier = Modifier.padding(start = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+          Text("Repeat", style = MaterialTheme.typography.labelLarge)
+          Switch(checked = timer.repeat, onCheckedChange = onRepeatChanged)
         }
         Box {
           IconButton(onClick = { showOptions = true }) { Text("⋮") }
