@@ -156,8 +156,22 @@ fun TimeblocksScreen(
           }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          OutlinedButton(onClick = { createFolderName = ""; showCreateFolder = true }) { Text("New folder") }
-          Button(onClick = { showCreateTimer = true }) { Text("New timer") }
+          OutlinedButton(
+            onClick = { createFolderName = ""; showCreateFolder = true },
+            contentPadding = PaddingValues(horizontal = 8.dp)
+          ) { Text("New folder", maxLines = 1) }
+          Button(
+            onClick = { showCreateTimer = true },
+            contentPadding = PaddingValues(horizontal = 8.dp)
+          ) { Text("New timer", maxLines = 1) }
+          OutlinedButton(
+            onClick = {
+              if (state.isTimerSoundPlaying) viewModel.stopTimerSound() else viewModel.testTimerSound()
+            },
+            contentPadding = PaddingValues(horizontal = 8.dp)
+          ) {
+            Text(if (state.isTimerSoundPlaying) "Stop test" else "Test sound", maxLines = 1)
+          }
         }
         if (state.isLoading) {
           Text("Loading timers…", style = MaterialTheme.typography.bodyMedium)
