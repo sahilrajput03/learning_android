@@ -597,11 +597,16 @@ private fun SettingsContent(
       ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
           Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text("Alert audio", style = MaterialTheme.typography.titleSmall)
+            Text("Alert sound", style = MaterialTheme.typography.titleSmall)
             Text("Play a sound when a timer ends", style = MaterialTheme.typography.bodySmall)
           }
           Switch(checked = state.alertSoundEnabled, onCheckedChange = onAlertSoundEnabledChanged)
         }
+        Text(
+          "Alert sound uses your Alarm volume. On POCO M4, adjust it using the third slider in the volume mixer.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Text(state.alertSoundName, style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedButton(
