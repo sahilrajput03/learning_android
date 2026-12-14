@@ -309,6 +309,7 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun startTimer(timerId: String) {
+    TimeblockAlarmSoundService.stopTimer(getApplication(), timerId)
     mutateData(transform = { data ->
       data.copy(timers = data.timers.map { timer ->
         if (timer.id != timerId) timer else {
@@ -342,6 +343,7 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun resetTimer(timerId: String) {
+    TimeblockAlarmSoundService.stopTimer(getApplication(), timerId)
     mutateData(transform = { data ->
       data.copy(timers = data.timers.map { timer ->
         if (timer.id == timerId) timer.copy(
