@@ -315,6 +315,11 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     alerts.stop()
   }
 
+  fun testAlertSound() {
+    if (_uiState.value.isAlertPlaying) alerts.stop()
+    else alerts.playChime(_uiState.value.alertSoundUri?.let(Uri::parse))
+  }
+
   private fun finishPhase() {
     val current = _uiState.value
     val nextPhase: TimerPhase

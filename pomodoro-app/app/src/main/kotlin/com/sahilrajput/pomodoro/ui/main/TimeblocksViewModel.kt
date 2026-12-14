@@ -5,8 +5,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.media.RingtoneManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.core.content.ContextCompat
@@ -34,6 +37,7 @@ data class TimeblocksUiState(
   val scheduleSoundUri: String? = null,
   val timerSoundName: String = "Default alarm",
   val scheduleSoundName: String = "Default alarm",
+  val isTimerSoundPlaying: Boolean = false,
   val isLoading: Boolean = false,
   val message: String? = null,
   val pendingSchedule: PendingTimeblockSchedule? = null
@@ -44,6 +48,7 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
   private val storage = TimeblockStorage(application)
   private val storageMutex = Mutex()
   private var lastExpiredRefreshMillis = 0L
+  private var timerSoundPlayer: MediaPlayer? = null
   private val alarmStateReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
       if (intent.action == TimeblockAlarms.ACTION_STATE_CHANGED) load()
@@ -363,6 +368,62 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
   fun setTimerSound(uri: Uri?) = setSound(uri, KEY_TIMER_SOUND_URI, timerSound = true)
   fun setScheduleSound(uri: Uri?) = setSound(uri, KEY_SCHEDULE_SOUND_URI, timerSound = false)
 
+  fun testTimerSound() {
+    stopTimerSound()
+    val application = getApplication<Application>()
+    val soundUri = _uiState.value.timerSoundUri?.let(Uri::parse)
+      ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+    val player = MediaPlayer()
+    timerSoundPlayer = player
+    player.setAudioAttributes(
+      AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ALARM)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+    )
+    player.setOnPreparedListener { prepared ->
+      if (timerSoundPlayer === prepared) {
+        prepared.start()
+        _uiState.update { it.copy(isTimerSoundPlaying = true, message = null) }
+      }
+    }
+    player.setOnCompletionListener { completed ->
+      if (timerSoundPlayer === completed) {
+        timerSoundPlayer = null
+        completed.release()
+        _uiState.update { it.copy(isTimerSoundPlaying = false) }
+      }
+    }
+    player.setOnErrorListener { failed, _, _ ->
+      if (timerSoundPlayer === failed) {
+        timerSoundPlayer = null
+        failed.release()
+        _uiState.update { it.copy(isTimerSoundPlaying = false) }
+        showMessage("Could not play the timer timeout sound.")
+      }
+      true
+    }
+    try {
+      player.setDataSource(application, soundUri)
+      player.prepareAsync()
+    } catch (error: IOException) {
+      failTimerSoundPreview(player, error)
+    } catch (error: SecurityException) {
+      failTimerSoundPreview(player, error)
+    } catch (error: IllegalArgumentException) {
+      failTimerSoundPreview(player, error)
+    } catch (error: IllegalStateException) {
+      failTimerSoundPreview(player, error)
+    }
+  }
+
+  fun stopTimerSound() {
+    val player = timerSoundPlayer ?: return
+    timerSoundPlayer = null
+    player.release()
+    _uiState.update { it.copy(isTimerSoundPlaying = false) }
+  }
+
   fun clearMessage() {
     _uiState.update { it.copy(message = null) }
   }
@@ -379,6 +440,7 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
         return
       }
     }
+    if (timerSound) stopTimerSound()
     preferences.edit().putString(key, uri?.toString()).apply()
     val name = soundName(uri?.toString(), "Default alarm")
     _uiState.update {
@@ -508,8 +570,18 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
     _uiState.update { it.copy(message = message) }
   }
 
+  private fun failTimerSoundPreview(player: MediaPlayer, error: Exception) {
+    if (timerSoundPlayer === player) {
+      timerSoundPlayer = null
+      player.release()
+      _uiState.update { it.copy(isTimerSoundPlaying = false) }
+      showMessage("Could not play the timer timeout sound: ${error.message ?: "audio unavailable"}")
+    }
+  }
+
   override fun onCleared() {
     ticker?.cancel()
+    stopTimerSound()
     getApplication<Application>().unregisterReceiver(alarmStateReceiver)
     super.onCleared()
   }

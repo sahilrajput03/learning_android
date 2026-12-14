@@ -147,6 +147,7 @@ fun MainScreen(
     onAlertSoundEnabledChanged = viewModel::setAlertSoundEnabled,
     onChooseAudio = { audioPickerLauncher.launch(arrayOf("audio/*")) },
     onUseDefaultAudio = { viewModel.setAlertSound(null) },
+    onTestAlertSound = viewModel::testAlertSound,
     onResetSessionData = viewModel::resetSessionData,
     onChooseMusicFolder = { phase ->
       musicFolderTarget = phase.name
@@ -192,6 +193,7 @@ private fun MainScreenContent(
   onAlertSoundEnabledChanged: (Boolean) -> Unit,
   onChooseAudio: () -> Unit,
   onUseDefaultAudio: () -> Unit,
+  onTestAlertSound: () -> Unit,
   onResetSessionData: () -> Unit,
   onChooseMusicFolder: (TimerPhase) -> Unit,
   onPlayPauseMusic: (TimerPhase) -> Unit,
@@ -311,6 +313,7 @@ private fun MainScreenContent(
           onAlertSoundEnabledChanged = onAlertSoundEnabledChanged,
           onChooseAudio = onChooseAudio,
           onUseDefaultAudio = onUseDefaultAudio,
+          onTestAlertSound = onTestAlertSound,
           onResetSessionData = onResetSessionData,
           modifier = Modifier.weight(1f)
         )
@@ -544,6 +547,7 @@ private fun SettingsContent(
   onAlertSoundEnabledChanged: (Boolean) -> Unit,
   onChooseAudio: () -> Unit,
   onUseDefaultAudio: () -> Unit,
+  onTestAlertSound: () -> Unit,
   onResetSessionData: () -> Unit,
   modifier: Modifier = Modifier
 ) {
@@ -600,6 +604,9 @@ private fun SettingsContent(
         Text(state.alertSoundName, style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedButton(onClick = onChooseAudio) { Text("Choose audio") }
+          OutlinedButton(onClick = onTestAlertSound) {
+            Text(if (state.isAlertPlaying) "Stop test" else "Test sound")
+          }
           if (state.alertSoundUri != null) {
             OutlinedButton(onClick = onUseDefaultAudio) { Text("Use default") }
           }
@@ -688,7 +695,7 @@ private fun MainScreenPreview() {
       state = TimerUiState(),
       onStartPause = {}, onStopAlert = {}, onReset = {}, onSelectDuration = {}, onSelectGradient = {},
       onAutoStartChanged = {}, onShortBreakMinutesChanged = {}, onAlertSoundEnabledChanged = {},
-      onChooseAudio = {}, onUseDefaultAudio = {}, onResetSessionData = {}, onChooseMusicFolder = {},
+      onChooseAudio = {}, onUseDefaultAudio = {}, onTestAlertSound = {}, onResetSessionData = {}, onChooseMusicFolder = {},
       onPlayPauseMusic = {}, onNextMusicTrack = {}, onPreviousMusicTrack = {}, onToggleShuffle = {},
       recordingFolderUri = null, onChooseRecordingFolder = {}, onStartRecording = {}, onStopRecording = {},
       onPauseRecording = {}, onResumeRecording = {}

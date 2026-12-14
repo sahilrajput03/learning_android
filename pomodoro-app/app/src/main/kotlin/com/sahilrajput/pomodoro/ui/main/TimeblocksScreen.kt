@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -674,12 +675,22 @@ fun TimeblocksSettingsScreen(viewModel: TimeblocksViewModel, modifier: Modifier 
       Text(if (state.storageUri == null) "Choose folder" else "Change folder")
     }
     Text("Timer sound", style = MaterialTheme.typography.titleMedium)
+    Text(
+      "Timer sound uses your Alarm volume. On POCO M4, adjust it using the third slider in the volume mixer.",
+      style = MaterialTheme.typography.bodySmall,
+      color = Color.Gray
+    )
     Text(state.timerSoundName, style = MaterialTheme.typography.bodySmall)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       OutlinedButton(onClick = {
         pickingTimerSound = true
         soundPicker.launch(arrayOf("audio/*"))
       }) { Text("Choose sound") }
+      OutlinedButton(
+        onClick = {
+          if (state.isTimerSoundPlaying) viewModel.stopTimerSound() else viewModel.testTimerSound()
+        }
+      ) { Text(if (state.isTimerSoundPlaying) "Stop test" else "Test sound") }
       if (state.timerSoundUri != null) {
         OutlinedButton(onClick = { viewModel.setTimerSound(null) }) { Text("Use default") }
       }
