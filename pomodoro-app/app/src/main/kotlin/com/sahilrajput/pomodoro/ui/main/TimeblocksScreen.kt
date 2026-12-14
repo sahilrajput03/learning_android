@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -51,6 +53,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
@@ -226,7 +229,9 @@ fun TimeblocksScreen(
                 },
                 onDelete = { deleteTimer = timer },
                 onMove = { moveTimer = timer },
-                onSchedule = { scheduleTimer = timer }
+                onSchedule = { scheduleTimer = timer },
+                isAlarmSoundActive = timer.id in state.alarmTimerIds,
+                onStopAlarmSound = { viewModel.stopRepeatingAlarmSound(timer.id) }
               )
             }
           }
@@ -444,7 +449,9 @@ private fun TimeblockCard(
   onRename: () -> Unit,
   onDelete: () -> Unit,
   onMove: () -> Unit,
-  onSchedule: () -> Unit
+  onSchedule: () -> Unit,
+  isAlarmSoundActive: Boolean,
+  onStopAlarmSound: () -> Unit
 ) {
   val timerButtonPadding = PaddingValues(horizontal = 11.76.dp, vertical = 3.92.dp)
   var showOptions by remember(timer.id) { mutableStateOf(false) }
@@ -452,7 +459,13 @@ private fun TimeblockCard(
     modifier = Modifier.fillMaxWidth(),
     shape = RoundedCornerShape(16.dp),
     colors = CardDefaults.cardColors(
-      containerColor = if (timer.endsAtMillis != null) {
+      containerColor = if (isAlarmSoundActive) {
+        lerp(
+          MaterialTheme.colorScheme.surface,
+          MaterialTheme.colorScheme.error,
+          0.18f
+        )
+      } else if (timer.endsAtMillis != null) {
         lerp(
           MaterialTheme.colorScheme.surface,
           MaterialTheme.colorScheme.primary,
@@ -535,6 +548,12 @@ private fun TimeblockCard(
             )
           }
         }
+      }
+      if (isAlarmSoundActive) {
+        OutlinedButton(
+          onClick = onStopAlarmSound,
+          modifier = Modifier.fillMaxWidth()
+        ) { Text("Stop alarm sound") }
       }
     }
   }
@@ -664,6 +683,9 @@ private fun DurationField(label: String, value: String, onChange: (String) -> Un
 fun TimeblocksSettingsScreen(viewModel: TimeblocksViewModel, modifier: Modifier = Modifier) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
   var pickingTimerSound by remember { mutableStateOf(true) }
+  var alarmPauseText by rememberSaveable(state.alarmPauseSeconds) {
+    mutableStateOf(state.alarmPauseSeconds.toString())
+  }
   val storagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
     if (uri != null) viewModel.setStorageFolder(uri)
   }
@@ -673,7 +695,7 @@ fun TimeblocksSettingsScreen(viewModel: TimeblocksViewModel, modifier: Modifier 
     }
   }
   Column(
-    modifier = modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp),
+    modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp),
     verticalArrangement = Arrangement.spacedBy(18.dp)
   ) {
     Text("Timer storage", style = MaterialTheme.typography.titleMedium)
@@ -713,6 +735,29 @@ fun TimeblocksSettingsScreen(viewModel: TimeblocksViewModel, modifier: Modifier 
         ) { Text("Use default", maxLines = 1) }
       }
     }
+    Text("Pause between repeat of Timer sound", style = MaterialTheme.typography.titleSmall)
+    OutlinedTextField(
+      value = alarmPauseText,
+      modifier = Modifier.onFocusChanged { focusState ->
+        if (!focusState.isFocused && alarmPauseText.isBlank()) {
+          alarmPauseText = state.alarmPauseSeconds.toString()
+        }
+      },
+      onValueChange = { value ->
+        if (value.isEmpty() || value.all(Char::isDigit)) {
+          alarmPauseText = value
+          if (value.isNotEmpty()) {
+            val seconds = value.toIntOrNull()
+            if (seconds == null) viewModel.showMessage("Enter a valid pause in seconds.")
+            else viewModel.setAlarmPauseSeconds(seconds)
+          }
+        }
+      },
+      label = { Text("Seconds") },
+      supportingText = { Text("Silence between repeats; default is 7 seconds.") },
+      singleLine = true,
+      keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Number)
+    )
     Text("Schedule sound", style = MaterialTheme.typography.titleMedium)
     Text(state.scheduleSoundName, style = MaterialTheme.typography.bodySmall)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

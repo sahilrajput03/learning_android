@@ -38,6 +38,8 @@ data class TimeblocksUiState(
   val timerSoundName: String = "Default alarm",
   val scheduleSoundName: String = "Default alarm",
   val isTimerSoundPlaying: Boolean = false,
+  val alarmTimerIds: Set<String> = emptySet(),
+  val alarmPauseSeconds: Int = 7,
   val isLoading: Boolean = false,
   val message: String? = null,
   val pendingSchedule: PendingTimeblockSchedule? = null
@@ -49,9 +51,21 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
   private val storageMutex = Mutex()
   private var lastExpiredRefreshMillis = 0L
   private var timerSoundPlayer: MediaPlayer? = null
+  private var timerSoundPreviewRestartJob: Job? = null
   private val alarmStateReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-      if (intent.action == TimeblockAlarms.ACTION_STATE_CHANGED) load()
+      when (intent.action) {
+        TimeblockAlarms.ACTION_STATE_CHANGED -> load()
+        TimeblockAlarmSoundService.ACTION_STATE_CHANGED -> {
+          _uiState.update {
+            it.copy(
+              alarmTimerIds = intent.getStringArrayListExtra(
+                TimeblockAlarmSoundService.EXTRA_ACTIVE_TIMER_IDS
+              )?.toSet().orEmpty()
+            )
+          }
+        }
+      }
     }
   }
   private val _uiState = MutableStateFlow(
@@ -60,7 +74,9 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
       timerSoundUri = preferences.getString(KEY_TIMER_SOUND_URI, null),
       scheduleSoundUri = preferences.getString(KEY_SCHEDULE_SOUND_URI, null),
       timerSoundName = soundName(preferences.getString(KEY_TIMER_SOUND_URI, null), "Default alarm"),
-      scheduleSoundName = soundName(preferences.getString(KEY_SCHEDULE_SOUND_URI, null), "Default alarm")
+      scheduleSoundName = soundName(preferences.getString(KEY_SCHEDULE_SOUND_URI, null), "Default alarm"),
+      alarmTimerIds = TimeblockAlarmSoundService.activeTimerIds(application),
+      alarmPauseSeconds = preferences.getInt(KEY_ALARM_PAUSE_SECONDS, DEFAULT_ALARM_PAUSE_SECONDS)
     )
   )
   val uiState: StateFlow<TimeblocksUiState> = _uiState.asStateFlow()
@@ -70,7 +86,10 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
     ContextCompat.registerReceiver(
       application,
       alarmStateReceiver,
-      IntentFilter(TimeblockAlarms.ACTION_STATE_CHANGED),
+      IntentFilter().apply {
+        addAction(TimeblockAlarms.ACTION_STATE_CHANGED)
+        addAction(TimeblockAlarmSoundService.ACTION_STATE_CHANGED)
+      },
       ContextCompat.RECEIVER_NOT_EXPORTED
     )
     load(restoreAlarms = true)
@@ -354,6 +373,7 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
 
   fun onResume() {
     load()
+    _uiState.update { it.copy(alarmTimerIds = TimeblockAlarmSoundService.activeTimerIds(getApplication())) }
     val pending = _uiState.value.pendingSchedule ?: return
     if (TimeblockAlarms.canScheduleExact(getApplication())) {
       _uiState.update { it.copy(pendingSchedule = null) }
@@ -368,8 +388,26 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
   fun setTimerSound(uri: Uri?) = setSound(uri, KEY_TIMER_SOUND_URI, timerSound = true)
   fun setScheduleSound(uri: Uri?) = setSound(uri, KEY_SCHEDULE_SOUND_URI, timerSound = false)
 
+  fun setAlarmPauseSeconds(seconds: Int) {
+    if (seconds < 0) {
+      showMessage("Pause between alarm repeats cannot be negative.")
+      return
+    }
+    preferences.edit().putInt(KEY_ALARM_PAUSE_SECONDS, seconds).apply()
+    _uiState.update { it.copy(alarmPauseSeconds = seconds, message = null) }
+  }
+
+  fun stopRepeatingAlarmSound(timerId: String) =
+    TimeblockAlarms.stopAlarmSound(getApplication(), timerId)
+
   fun testTimerSound() {
     stopTimerSound()
+    _uiState.update { it.copy(isTimerSoundPlaying = true, message = null) }
+    playTimerSoundPreview()
+  }
+
+  private fun playTimerSoundPreview() {
+    if (!_uiState.value.isTimerSoundPlaying) return
     val application = getApplication<Application>()
     val soundUri = _uiState.value.timerSoundUri?.let(Uri::parse)
       ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
@@ -384,14 +422,16 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
     player.setOnPreparedListener { prepared ->
       if (timerSoundPlayer === prepared) {
         prepared.start()
-        _uiState.update { it.copy(isTimerSoundPlaying = true, message = null) }
       }
     }
     player.setOnCompletionListener { completed ->
       if (timerSoundPlayer === completed) {
         timerSoundPlayer = null
         completed.release()
-        _uiState.update { it.copy(isTimerSoundPlaying = false) }
+        timerSoundPreviewRestartJob = viewModelScope.launch {
+          delay(_uiState.value.alarmPauseSeconds * 1000L)
+          playTimerSoundPreview()
+        }
       }
     }
     player.setOnErrorListener { failed, _, _ ->
@@ -418,9 +458,11 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun stopTimerSound() {
-    val player = timerSoundPlayer ?: return
+    timerSoundPreviewRestartJob?.cancel()
+    timerSoundPreviewRestartJob = null
+    val player = timerSoundPlayer
     timerSoundPlayer = null
-    player.release()
+    player?.release()
     _uiState.update { it.copy(isTimerSoundPlaying = false) }
   }
 
@@ -574,6 +616,8 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
     if (timerSoundPlayer === player) {
       timerSoundPlayer = null
       player.release()
+      timerSoundPreviewRestartJob?.cancel()
+      timerSoundPreviewRestartJob = null
       _uiState.update { it.copy(isTimerSoundPlaying = false) }
       showMessage("Could not play the timer timeout sound: ${error.message ?: "audio unavailable"}")
     }
@@ -591,5 +635,7 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
     const val KEY_STORAGE_URI = "timeblocks_storage_uri"
     const val KEY_TIMER_SOUND_URI = "timer_sound_uri"
     const val KEY_SCHEDULE_SOUND_URI = "schedule_sound_uri"
+    const val KEY_ALARM_PAUSE_SECONDS = "timeblocks_alarm_pause_seconds"
+    const val DEFAULT_ALARM_PAUSE_SECONDS = 7
   }
 }

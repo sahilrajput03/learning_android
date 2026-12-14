@@ -22,6 +22,7 @@ internal object TimeblockAlarms {
   const val ACTION_START = "com.sahilrajput.pomodoro.timeblocks.START"
   const val ACTION_FINISH = "com.sahilrajput.pomodoro.timeblocks.FINISH"
   const val ACTION_STATE_CHANGED = "com.sahilrajput.pomodoro.timeblocks.STATE_CHANGED"
+  const val ACTION_STOP_ALARM_SOUND = "com.sahilrajput.pomodoro.timeblocks.STOP_ALARM_SOUND"
   const val ACTION_RESTORE = "android.intent.action.BOOT_COMPLETED"
 
   fun canScheduleExact(context: Context): Boolean =
@@ -41,6 +42,13 @@ internal object TimeblockAlarms {
   fun cancel(context: Context, timerId: String) {
     cancel(context, timerId, ACTION_START)
     cancel(context, timerId, ACTION_FINISH)
+  }
+
+  fun stopAlarmSound(context: Context, timerId: String? = null) {
+    val intent = Intent(context, TimeblockAlarmReceiver::class.java)
+      .setAction(ACTION_STOP_ALARM_SOUND)
+    if (timerId != null) intent.putExtra(EXTRA_TIMER_ID, timerId)
+    context.sendBroadcast(intent)
   }
 
   private fun schedule(context: Context, timerId: String, action: String, atMillis: Long, exact: Boolean) {
@@ -92,6 +100,8 @@ class TimeblockAlarmReceiver : BroadcastReceiver() {
           TimeblockAlarms.ACTION_RESTORE -> restoreAlarms(context)
           TimeblockAlarms.ACTION_START -> startScheduledTimer(context, intent.getStringExtra(TimeblockAlarms.EXTRA_TIMER_ID))
           TimeblockAlarms.ACTION_FINISH -> finishTimer(context, intent.getStringExtra(TimeblockAlarms.EXTRA_TIMER_ID))
+          TimeblockAlarms.ACTION_STOP_ALARM_SOUND ->
+            stopAlarmSound(context, intent.getStringExtra(TimeblockAlarms.EXTRA_TIMER_ID))
         }
       } catch (error: Exception) {
         Log.e(TAG, "Could not process Timeblocks alarm", error)
@@ -157,7 +167,7 @@ class TimeblockAlarmReceiver : BroadcastReceiver() {
     }
     storage.save(treeUri, data.copy(timers = data.timers.replace(next)))
     notifyStateChanged(context)
-    postTimeblockNotification(context, "Timer finished", timer.name, "timer", timer.id.hashCode())
+    TimeblockAlarmSoundService.start(context, timer.id, timer.name)
     if (next.endsAtMillis != null) {
       TimeblockAlarms.scheduleFinish(context, next, TimeblockAlarms.canScheduleExact(context))
     }
@@ -167,6 +177,34 @@ class TimeblockAlarmReceiver : BroadcastReceiver() {
     context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
       .getString(KEY_STORAGE_URI, null)
       ?.let(Uri::parse)
+
+  private fun stopAlarmSound(context: Context, timerId: String?) {
+    val timerIds = timerId?.let(::setOf) ?: TimeblockAlarmSoundService.activeTimerIds(context)
+    if (timerIds.isEmpty()) {
+      TimeblockAlarmSoundService.stop(context)
+      return
+    }
+    try {
+      val treeUri = savedTreeUri(context) ?: return
+      val storage = TimeblockStorage(context)
+      val data = storage.load(treeUri)
+      val updatedTimers = data.timers.map { timer ->
+        if (timer.id in timerIds) {
+          timer.copy(remainingSeconds = 0, scheduledAtMillis = null, endsAtMillis = null)
+        } else {
+          timer
+        }
+      }
+      if (updatedTimers != data.timers) {
+        storage.save(treeUri, data.copy(timers = updatedTimers))
+        notifyStateChanged(context)
+      }
+    } finally {
+      timerIds.forEach { TimeblockAlarms.cancel(context, it) }
+      if (timerId == null) TimeblockAlarmSoundService.stop(context)
+      else TimeblockAlarmSoundService.stopTimer(context, timerId)
+    }
+  }
 
   private fun notifyStateChanged(context: Context) {
     context.sendBroadcast(

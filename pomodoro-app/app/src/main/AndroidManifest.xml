@@ -36,10 +36,17 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="com.sahilrajput.pomodoro.timeblocks.START" />
+                <action android:name="com.sahilrajput.pomodoro.timeblocks.FINISH" />
+                <action android:name="com.sahilrajput.pomodoro.timeblocks.STOP_ALARM_SOUND" />
             </intent-filter>
         </receiver>
         <service
             android:name=".ui.main.RunningRoutineService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <service
+            android:name=".ui.main.TimeblockAlarmSoundService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
     </application>
