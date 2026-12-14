@@ -38,7 +38,7 @@ data class TimerUiState(
   val gradientStyleIndex: Int = 0,
   val alertSoundEnabled: Boolean = true,
   val alertSoundUri: String? = null,
-  val alertSoundName: String = "Default chime",
+  val alertSoundName: String = "run_completed.mp3",
   val isAlertPlaying: Boolean = false,
   val musicFolderUri: String? = null,
   val musicTracks: List<MusicTrack> = emptyList(),
@@ -75,7 +75,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
       alertSoundEnabled = preferences.getBoolean("alert_sound_enabled", true),
       shuffleEnabled = preferences.getBoolean("music_shuffle_enabled", true),
       alertSoundUri = savedAlertSound,
-      alertSoundName = savedAlertSound?.let { displayName(application, Uri.parse(it)) } ?: "Default chime",
+      alertSoundName = savedAlertSound?.let { displayName(application, Uri.parse(it)) } ?: "run_completed.mp3",
       musicFolderUri = savedMusicFolder,
       isMusicLibraryLoading = savedMusicFolder != null,
       focusMusicFolderUri = savedFocusMusicFolder,
@@ -306,7 +306,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     _uiState.update {
       it.copy(
         alertSoundUri = soundUri,
-        alertSoundName = uri?.let { selected -> displayName(getApplication(), selected) } ?: "Default chime"
+        alertSoundName = uri?.let { selected -> displayName(getApplication(), selected) } ?: "run_completed.mp3"
       )
     }
   }

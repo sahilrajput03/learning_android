@@ -18,42 +18,32 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.sahilrajput.pomodoro.MainActivity
+import com.sahilrajput.pomodoro.R
 
 internal class SessionAlerts(
   private val context: Context,
   private val onPlaybackChanged: (Boolean) -> Unit
 ) {
-  private val toneGenerator = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 75)
+  private val toneGenerator = ToneGenerator(AudioManager.STREAM_ALARM, 75)
   private val handler = Handler(Looper.getMainLooper())
   private var toneStopper: Runnable? = null
   private var mediaPlayer: MediaPlayer? = null
 
   fun playChime(soundUri: Uri?) {
     stop()
-    if (soundUri == null) {
-      toneGenerator.startTone(ToneGenerator.TONE_PROP_ACK, DEFAULT_TONE_DURATION_MS)
-      onPlaybackChanged(true)
-      val stopper = Runnable {
-        toneGenerator.stopTone()
-        toneStopper = null
-        onPlaybackChanged(false)
-      }
-      toneStopper = stopper
-      handler.postDelayed(stopper, DEFAULT_TONE_DURATION_MS.toLong())
-      return
-    }
+    val isDefaultSound = soundUri == null
+    val playbackUri = soundUri ?: Uri.parse("android.resource://${context.packageName}/${R.raw.run_completed}")
     try {
-      mediaPlayer?.release()
       val player = MediaPlayer()
       mediaPlayer = player
       player.setAudioAttributes(
         AudioAttributes.Builder()
-          .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+          .setUsage(AudioAttributes.USAGE_ALARM)
           .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
           .build()
       )
       player.isLooping = true
-      player.setDataSource(context, soundUri)
+      player.setDataSource(context, playbackUri)
       player.setOnPreparedListener {
         it.start()
         onPlaybackChanged(true)
@@ -66,15 +56,27 @@ internal class SessionAlerts(
       player.setOnErrorListener { failedPlayer, _, _ ->
         if (mediaPlayer === failedPlayer) mediaPlayer = null
         failedPlayer.release()
-        playChime(null)
+        if (isDefaultSound) playDefaultTone() else playChime(null)
         true
       }
       player.prepareAsync()
-    } catch (_: Exception) {
+    } catch (error: Exception) {
       mediaPlayer?.release()
       mediaPlayer = null
-      playChime(null)
+      if (isDefaultSound) playDefaultTone() else playChime(null)
     }
+  }
+
+  private fun playDefaultTone() {
+    toneGenerator.startTone(ToneGenerator.TONE_PROP_ACK, DEFAULT_TONE_DURATION_MS)
+    onPlaybackChanged(true)
+    val stopper = Runnable {
+      toneGenerator.stopTone()
+      toneStopper = null
+      onPlaybackChanged(false)
+    }
+    toneStopper = stopper
+    handler.postDelayed(stopper, DEFAULT_TONE_DURATION_MS.toLong())
   }
 
   fun postNotification(phase: TimerPhase): Boolean {
