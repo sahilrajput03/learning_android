@@ -685,14 +685,18 @@ fun TimeblocksSettingsScreen(viewModel: TimeblocksViewModel, modifier: Modifier 
       OutlinedButton(onClick = {
         pickingTimerSound = true
         soundPicker.launch(arrayOf("audio/*"))
-      }) { Text("Choose sound") }
+      }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Choose sound", maxLines = 1) }
       OutlinedButton(
         onClick = {
           if (state.isTimerSoundPlaying) viewModel.stopTimerSound() else viewModel.testTimerSound()
-        }
-      ) { Text(if (state.isTimerSoundPlaying) "Stop test" else "Test sound") }
+        },
+        contentPadding = PaddingValues(horizontal = 8.dp)
+      ) { Text(if (state.isTimerSoundPlaying) "Stop test" else "Test sound", maxLines = 1) }
       if (state.timerSoundUri != null) {
-        OutlinedButton(onClick = { viewModel.setTimerSound(null) }) { Text("Use default") }
+        OutlinedButton(
+          onClick = { viewModel.setTimerSound(null) },
+          contentPadding = PaddingValues(horizontal = 8.dp)
+        ) { Text("Use default", maxLines = 1) }
       }
     }
     Text("Schedule sound", style = MaterialTheme.typography.titleMedium)
@@ -701,9 +705,12 @@ fun TimeblocksSettingsScreen(viewModel: TimeblocksViewModel, modifier: Modifier 
       OutlinedButton(onClick = {
         pickingTimerSound = false
         soundPicker.launch(arrayOf("audio/*"))
-      }) { Text("Choose sound") }
+      }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Choose sound", maxLines = 1) }
       if (state.scheduleSoundUri != null) {
-        OutlinedButton(onClick = { viewModel.setScheduleSound(null) }) { Text("Use default") }
+        OutlinedButton(
+          onClick = { viewModel.setScheduleSound(null) },
+          contentPadding = PaddingValues(horizontal = 8.dp)
+        ) { Text("Use default", maxLines = 1) }
       }
     }
     if (state.message != null) {

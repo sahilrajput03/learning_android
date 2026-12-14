@@ -20,6 +20,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -603,12 +604,21 @@ private fun SettingsContent(
         }
         Text(state.alertSoundName, style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          OutlinedButton(onClick = onChooseAudio) { Text("Choose audio") }
-          OutlinedButton(onClick = onTestAlertSound) {
-            Text(if (state.isAlertPlaying) "Stop test" else "Test sound")
+          OutlinedButton(
+            onClick = onChooseAudio,
+            contentPadding = PaddingValues(horizontal = 8.dp)
+          ) { Text("Choose audio", maxLines = 1) }
+          OutlinedButton(
+            onClick = onTestAlertSound,
+            contentPadding = PaddingValues(horizontal = 8.dp)
+          ) {
+            Text(if (state.isAlertPlaying) "Stop test" else "Test sound", maxLines = 1)
           }
           if (state.alertSoundUri != null) {
-            OutlinedButton(onClick = onUseDefaultAudio) { Text("Use default") }
+            OutlinedButton(
+              onClick = onUseDefaultAudio,
+              contentPadding = PaddingValues(horizontal = 8.dp)
+            ) { Text("Use default", maxLines = 1) }
           }
         }
       }
