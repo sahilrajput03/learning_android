@@ -58,8 +58,11 @@ class TimeblockAlarmSoundService : Service() {
   }
 
   private fun removeTimer(timerId: String?) {
-    if (timerId != null) activeTimerNames.remove(timerId)
-    updateAlarmState()
+    val dismissedTimerIds = timerId
+      ?.takeIf { activeTimerNames.remove(it) != null }
+      ?.let(::listOf)
+      .orEmpty()
+    updateAlarmState(dismissedTimerIds)
     if (activeTimerNames.isEmpty()) {
       stopSelf()
     } else {
@@ -196,16 +199,18 @@ class TimeblockAlarmSoundService : Service() {
     }
   }
 
-  private fun updateAlarmState() {
+  private fun updateAlarmState(dismissedTimerIds: List<String> = emptyList()) {
     getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
       .edit()
       .putStringSet(KEY_ACTIVE_TIMER_IDS, activeTimerNames.keys.toSet())
       .apply()
-    sendBroadcast(
-      Intent(ACTION_STATE_CHANGED)
+    val intent = Intent(ACTION_STATE_CHANGED)
         .setPackage(packageName)
         .putStringArrayListExtra(EXTRA_ACTIVE_TIMER_IDS, ArrayList(activeTimerNames.keys))
-    )
+    if (dismissedTimerIds.isNotEmpty()) {
+      intent.putStringArrayListExtra(EXTRA_DISMISSED_TIMER_IDS, ArrayList(dismissedTimerIds))
+    }
+    sendBroadcast(intent)
   }
 
   override fun onDestroy() {
@@ -215,8 +220,9 @@ class TimeblockAlarmSoundService : Service() {
     mediaPlayer = null
     wakeLock?.let { if (it.isHeld) it.release() }
     wakeLock = null
+    val dismissedTimerIds = activeTimerNames.keys.toList()
     activeTimerNames.clear()
-    updateAlarmState()
+    updateAlarmState(dismissedTimerIds)
     stopForeground(STOP_FOREGROUND_REMOVE)
     getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
     super.onDestroy()
@@ -241,6 +247,7 @@ class TimeblockAlarmSoundService : Service() {
   companion object {
     const val ACTION_STATE_CHANGED = "com.sahilrajput.pomodoro.timeblocks.ALARM_SOUND_STATE_CHANGED"
     const val EXTRA_ACTIVE_TIMER_IDS = "active_timer_ids"
+    const val EXTRA_DISMISSED_TIMER_IDS = "dismissed_timer_ids"
     private const val ACTION_START = "com.sahilrajput.pomodoro.timeblocks.ALARM_SOUND_START"
     private const val ACTION_REMOVE_TIMER = "com.sahilrajput.pomodoro.timeblocks.ALARM_SOUND_REMOVE_TIMER"
     private const val EXTRA_TIMER_NAME = "timer_name"

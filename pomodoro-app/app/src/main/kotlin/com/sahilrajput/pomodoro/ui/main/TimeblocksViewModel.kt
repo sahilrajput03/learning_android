@@ -50,6 +50,8 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
   private val storage = TimeblockStorage(application)
   private val storageMutex = Mutex()
   private var lastExpiredRefreshMillis = 0L
+  private val pendingAlarmTimerIds = mutableSetOf<String>()
+  private val dismissedAlarmTimerIds = mutableSetOf<String>()
   private var timerSoundPlayer: MediaPlayer? = null
   private var timerSoundPreviewRestartJob: Job? = null
   private val alarmStateReceiver = object : BroadcastReceiver() {
@@ -57,11 +59,19 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
       when (intent.action) {
         TimeblockAlarms.ACTION_STATE_CHANGED -> load()
         TimeblockAlarmSoundService.ACTION_STATE_CHANGED -> {
+          val activeTimerIds = intent.getStringArrayListExtra(
+            TimeblockAlarmSoundService.EXTRA_ACTIVE_TIMER_IDS
+          )?.toSet().orEmpty()
+          val dismissedTimerIds = intent.getStringArrayListExtra(
+            TimeblockAlarmSoundService.EXTRA_DISMISSED_TIMER_IDS
+          )?.toSet().orEmpty()
+          pendingAlarmTimerIds.removeAll(dismissedTimerIds)
+          dismissedAlarmTimerIds.addAll(dismissedTimerIds)
+          dismissedAlarmTimerIds.removeAll(activeTimerIds)
+          pendingAlarmTimerIds.addAll(activeTimerIds)
           _uiState.update {
             it.copy(
-              alarmTimerIds = intent.getStringArrayListExtra(
-                TimeblockAlarmSoundService.EXTRA_ACTIVE_TIMER_IDS
-              )?.toSet().orEmpty()
+              alarmTimerIds = pendingAlarmTimerIds.toSet()
             )
           }
         }
@@ -99,6 +109,12 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
         refreshRunningCountdowns()
       }
     }
+  }
+
+  private fun dismissAlarmIndicator(timerId: String) {
+    pendingAlarmTimerIds.remove(timerId)
+    dismissedAlarmTimerIds.add(timerId)
+    _uiState.update { it.copy(alarmTimerIds = pendingAlarmTimerIds.toSet()) }
   }
 
   fun setStorageFolder(uri: Uri) {
@@ -309,6 +325,7 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun startTimer(timerId: String) {
+    dismissAlarmIndicator(timerId)
     TimeblockAlarmSoundService.stopTimer(getApplication(), timerId)
     mutateData(transform = { data ->
       data.copy(timers = data.timers.map { timer ->
@@ -343,6 +360,7 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun resetTimer(timerId: String) {
+    dismissAlarmIndicator(timerId)
     TimeblockAlarmSoundService.stopTimer(getApplication(), timerId)
     mutateData(transform = { data ->
       data.copy(timers = data.timers.map { timer ->
@@ -375,7 +393,9 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
 
   fun onResume() {
     load()
-    _uiState.update { it.copy(alarmTimerIds = TimeblockAlarmSoundService.activeTimerIds(getApplication())) }
+    val activeTimerIds = TimeblockAlarmSoundService.activeTimerIds(getApplication())
+    pendingAlarmTimerIds.addAll(activeTimerIds)
+    _uiState.update { it.copy(alarmTimerIds = pendingAlarmTimerIds.toSet()) }
     val pending = _uiState.value.pendingSchedule ?: return
     if (TimeblockAlarms.canScheduleExact(getApplication())) {
       _uiState.update { it.copy(pendingSchedule = null) }
@@ -399,8 +419,10 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
     _uiState.update { it.copy(alarmPauseSeconds = seconds, message = null) }
   }
 
-  fun stopRepeatingAlarmSound(timerId: String) =
+  fun stopRepeatingAlarmSound(timerId: String) {
+    dismissAlarmIndicator(timerId)
     TimeblockAlarms.stopAlarmSound(getApplication(), timerId)
+  }
 
   fun testTimerSound() {
     stopTimerSound()
@@ -584,6 +606,16 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
   private fun refreshRunningCountdowns() {
     val now = System.currentTimeMillis()
     val timers = _uiState.value.timers
+    val expiredTimerIds = timers
+      .filter { (it.endsAtMillis ?: Long.MAX_VALUE) <= now && it.id !in dismissedAlarmTimerIds }
+      .mapTo(mutableSetOf()) { it.id }
+    if (expiredTimerIds.isNotEmpty()) {
+      pendingAlarmTimerIds.addAll(expiredTimerIds)
+      _uiState.update { it.copy(alarmTimerIds = pendingAlarmTimerIds.toSet()) }
+    }
+    timers.forEach { timer ->
+      if ((timer.endsAtMillis ?: Long.MIN_VALUE) > now) dismissedAlarmTimerIds.remove(timer.id)
+    }
     if (timers.none { it.endsAtMillis != null }) return
     val hasExpiredTimer = timers.any { (it.endsAtMillis ?: Long.MAX_VALUE) <= now }
     if (hasExpiredTimer && now - lastExpiredRefreshMillis >= 5000) {

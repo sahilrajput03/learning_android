@@ -1,9 +1,12 @@
 package com.sahilrajput.pomodoro.ui.main
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
@@ -628,6 +631,17 @@ private fun SettingsContent(
         }
       }
     }
+    OutlinedButton(
+      onClick = {
+        try {
+          context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+        } catch (_: ActivityNotFoundException) {
+          Toast.makeText(context, "Developer options are unavailable on this device.", Toast.LENGTH_SHORT).show()
+        } catch (_: SecurityException) {
+          Toast.makeText(context, "Could not open Developer options.", Toast.LENGTH_SHORT).show()
+        }
+      }
+    ) { Text("Developer options") }
     OutlinedButton(onClick = onResetSessionData) { Text("Reset session data") }
     Text(
       text = "Version $versionName",
