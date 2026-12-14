@@ -162,8 +162,10 @@ class TimeblockAlarmSoundService : Service() {
       .setContentIntent(
         PendingIntent.getActivity(
           this,
-          0,
-          Intent(this, MainActivity::class.java),
+          NOTIFICATION_ID,
+          Intent(this, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_OPEN_TAB, MainActivity.TAB_TIMEBLOCKS)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
           PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
       )

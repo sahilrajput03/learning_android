@@ -553,7 +553,7 @@ private fun TimeblockCard(
         OutlinedButton(
           onClick = onStopAlarmSound,
           modifier = Modifier.fillMaxWidth()
-        ) { Text("Stop alarm sound") }
+        ) { Text("Stop timer sound") }
       }
     }
   }

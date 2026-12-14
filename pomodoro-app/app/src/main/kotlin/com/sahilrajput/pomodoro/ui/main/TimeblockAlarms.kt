@@ -245,8 +245,10 @@ class TimeblockAlarmReceiver : BroadcastReceiver() {
     }
     val openApp = PendingIntent.getActivity(
       context,
-      0,
-      Intent(context, MainActivity::class.java),
+      notificationId,
+      Intent(context, MainActivity::class.java)
+        .putExtra(MainActivity.EXTRA_OPEN_TAB, MainActivity.TAB_TIMEBLOCKS)
+        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
     val builder = NotificationCompat.Builder(context, channelId)

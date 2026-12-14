@@ -50,6 +50,7 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
   private val storage = TimeblockStorage(application)
   private val storageMutex = Mutex()
   private var lastExpiredRefreshMillis = 0L
+  private var hasLoadedStorageData = false
   private val pendingAlarmTimerIds = mutableSetOf<String>()
   private val dismissedAlarmTimerIds = mutableSetOf<String>()
   private var timerSoundPlayer: MediaPlayer? = null
@@ -128,6 +129,7 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
       return
     }
     preferences.edit().putString(KEY_STORAGE_URI, uri.toString()).apply()
+    hasLoadedStorageData = false
     _uiState.update { it.copy(storageUri = uri.toString(), isLoading = true, message = null) }
     load(restoreAlarms = true)
   }
@@ -520,10 +522,11 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
       _uiState.update { it.copy(isLoading = false, folders = listOf(""), timers = emptyList()) }
       return
     }
-    _uiState.update { it.copy(isLoading = true, message = null) }
+    _uiState.update { it.copy(isLoading = !hasLoadedStorageData, message = null) }
     viewModelScope.launch {
       try {
         val data = withContext(Dispatchers.IO) { storageMutex.withLock { storage.load(uri) } }
+        hasLoadedStorageData = true
         _uiState.update { it.copy(folders = data.folders, timers = data.timers, isLoading = false) }
         if (restoreAlarms) {
           try {

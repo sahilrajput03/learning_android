@@ -48,6 +48,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -72,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.sahilrajput.pomodoro.MainActivity
 import com.sahilrajput.pomodoro.R
 import com.sahilrajput.pomodoro.ui.theme.PomodoroAppTheme
 
@@ -212,8 +214,17 @@ private fun MainScreenContent(
   onResumeRecording: () -> Unit,
   modifier: Modifier = Modifier
 ) {
+  val activity = LocalContext.current as? MainActivity
   var showSettings by rememberSaveable { mutableStateOf(false) }
-  var selectedTab by rememberSaveable { mutableStateOf(0) }
+  var selectedTab by rememberSaveable { mutableStateOf(activity?.requestedTab ?: 0) }
+  val requestedTab = activity?.requestedTab
+  LaunchedEffect(requestedTab) {
+    if (requestedTab != null) {
+      selectedTab = requestedTab
+      showSettings = false
+      activity.consumeRequestedTab()
+    }
+  }
   val timeblocksViewModel: TimeblocksViewModel = viewModel()
   val runningRoutineViewModel: RunningRoutineViewModel = viewModel()
   val context = LocalContext.current
