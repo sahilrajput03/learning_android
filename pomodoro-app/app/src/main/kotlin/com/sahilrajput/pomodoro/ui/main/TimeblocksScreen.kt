@@ -533,7 +533,11 @@ private fun TimeblockCard(
           else -> formatDuration(timer.durationSeconds)
         },
         style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
+        color = if (!isAlarmSoundActive && timer.endsAtMillis != null) {
+          Color.White
+        } else {
+          MaterialTheme.colorScheme.onSurfaceVariant
+        }
       )
       Row(
         verticalAlignment = Alignment.CenterVertically,
