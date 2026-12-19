@@ -1,7 +1,6 @@
 package com.sahilrajput.pomodoro.ui.main
 
 import android.Manifest
-import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -30,6 +29,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
@@ -431,19 +431,17 @@ fun TimeblocksScreen(
     )
   }
   scheduleTimer?.let { timer ->
-    AlertDialog(
-      onDismissRequest = { scheduleTimer = null },
-      title = { Text("Schedule timer") },
-      text = { Text("Choose the date and time when “${timer.name}” should start.") },
-      confirmButton = {
-        TextButton(onClick = {
-          scheduleTimer = null
-          withNotificationPermission {
-            showDateTimePicker(context) { atMillis -> viewModel.scheduleTimer(timer.id, atMillis) }
+    ScheduleTimerDialog(
+      timerName = timer.name,
+      onDismiss = { scheduleTimer = null },
+      onChooseDateTime = { scheduleDays ->
+        scheduleTimer = null
+        withNotificationPermission {
+          showTimePicker(context) { atMillis ->
+            viewModel.scheduleTimer(timer.id, atMillis, scheduleDays)
           }
-        }) { Text("Choose date & time") }
-      },
-      dismissButton = { TextButton(onClick = { scheduleTimer = null }) { Text("Cancel") } }
+        }
+      }
     )
   }
   state.pendingSchedule?.let { pending ->
@@ -471,6 +469,54 @@ fun TimeblocksScreen(
       }
     )
   }
+}
+
+@Composable
+private fun ScheduleTimerDialog(
+  timerName: String,
+  onDismiss: () -> Unit,
+  onChooseDateTime: (Set<Int>?) -> Unit
+) {
+  var everyDay by remember { mutableStateOf(false) }
+  val selectedDays = remember { mutableStateOf(setOf<Int>()) }
+  val dayNames = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Schedule timer") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Choose when “$timerName” should start.")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Checkbox(checked = everyDay, onCheckedChange = { everyDay = it })
+          Text("Run every day")
+        }
+        if (!everyDay) {
+          Text("Run on specific days")
+          dayNames.forEachIndexed { index, name ->
+            val day = index + 1
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Checkbox(
+                checked = day in selectedDays.value,
+                onCheckedChange = { checked ->
+                  selectedDays.value = if (checked) selectedDays.value + day else selectedDays.value - day
+                }
+              )
+              Text(name)
+            }
+          }
+        }
+      }
+    },
+    confirmButton = {
+      TextButton(
+        onClick = {
+          onChooseDateTime(if (everyDay) emptySet() else selectedDays.value.takeIf { it.isNotEmpty() })
+        },
+        enabled = everyDay || selectedDays.value.isNotEmpty()
+      ) { Text("Choose time") }
+    },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+  )
 }
 
 @Composable
@@ -832,33 +878,22 @@ fun TimeblocksSettingsScreen(viewModel: TimeblocksViewModel, modifier: Modifier 
   }
 }
 
-private fun showDateTimePicker(context: android.content.Context, onSelected: (Long) -> Unit) {
+private fun showTimePicker(context: android.content.Context, onSelected: (Long) -> Unit) {
   val initial = Calendar.getInstance().apply { add(Calendar.MINUTE, 1) }
-  DatePickerDialog(
+  TimePickerDialog(
     context,
-    { _, year, month, day ->
+    { _, hour, minute ->
       val selected = Calendar.getInstance().apply {
-        set(Calendar.YEAR, year)
-        set(Calendar.MONTH, month)
-        set(Calendar.DAY_OF_MONTH, day)
+        set(Calendar.HOUR_OF_DAY, hour)
+        set(Calendar.MINUTE, minute)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
       }
-      TimePickerDialog(
-        context,
-        { _, hour, minute ->
-          selected.set(Calendar.HOUR_OF_DAY, hour)
-          selected.set(Calendar.MINUTE, minute)
-          selected.set(Calendar.SECOND, 0)
-          selected.set(Calendar.MILLISECOND, 0)
-          onSelected(selected.timeInMillis)
-        },
-        initial.get(Calendar.HOUR_OF_DAY),
-        initial.get(Calendar.MINUTE),
-        android.text.format.DateFormat.is24HourFormat(context)
-      ).show()
+      onSelected(selected.timeInMillis)
     },
-    initial.get(Calendar.YEAR),
-    initial.get(Calendar.MONTH),
-    initial.get(Calendar.DAY_OF_MONTH)
+    initial.get(Calendar.HOUR_OF_DAY),
+    initial.get(Calendar.MINUTE),
+    android.text.format.DateFormat.is24HourFormat(context)
   ).show()
 }
 

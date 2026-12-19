@@ -17,7 +17,8 @@ data class Timeblock(
   val repeat: Boolean = false,
   val folder: String = "",
   val scheduledAtMillis: Long? = null,
-  val endsAtMillis: Long? = null
+  val endsAtMillis: Long? = null,
+  val scheduleDays: Set<Int>? = null
 )
 
 internal data class TimeblockData(
@@ -44,7 +45,8 @@ internal class TimeblockStorage(private val context: Context) {
           repeat = item.optBoolean("repeat"),
           folder = item.optString("folder"),
           scheduledAtMillis = item.optNullableLong("scheduledAtMillis"),
-          endsAtMillis = item.optNullableLong("endsAtMillis")
+          endsAtMillis = item.optNullableLong("endsAtMillis"),
+          scheduleDays = item.optJSONArray("scheduleDays")?.toIntSet()
         )
       }
     }
@@ -68,6 +70,9 @@ internal class TimeblockStorage(private val context: Context) {
               .put("folder", timer.folder)
               .put("scheduledAtMillis", timer.scheduledAtMillis ?: JSONObject.NULL)
               .put("endsAtMillis", timer.endsAtMillis ?: JSONObject.NULL)
+              .put("scheduleDays", timer.scheduleDays?.let { days ->
+                JSONArray().apply { days.sorted().forEach { put(it) } }
+              } ?: JSONObject.NULL)
           )
         }
       })
@@ -87,6 +92,9 @@ internal class TimeblockStorage(private val context: Context) {
 
   private fun JSONArray?.toStringList(): List<String> =
     this?.let { array -> (0 until array.length()).map(array::getString) }.orEmpty()
+
+  private fun JSONArray.toIntSet(): Set<Int> =
+    (0 until length()).mapTo(mutableSetOf()) { getInt(it) }
 
   private fun JSONObject.optNullableLong(key: String): Long? =
     if (isNull(key) || !has(key)) null else getLong(key)

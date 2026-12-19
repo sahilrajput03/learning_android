@@ -26,8 +26,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.Calendar
 
-data class PendingTimeblockSchedule(val timerId: String, val atMillis: Long)
+data class PendingTimeblockSchedule(val timerId: String, val atMillis: Long, val scheduleDays: Set<Int>?)
 
 data class TimeblocksUiState(
   val storageUri: String? = null,
@@ -381,22 +382,37 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
     }, afterSave = { _, _ -> TimeblockAlarms.cancel(getApplication(), timerId) })
   }
 
-  fun scheduleTimer(timerId: String, atMillis: Long) {
-    if (atMillis <= System.currentTimeMillis()) {
-      showMessage("Choose a future date and time.")
+  fun scheduleTimer(timerId: String, atMillis: Long, scheduleDays: Set<Int>? = null) {
+    val scheduledAt = nextScheduledOccurrence(atMillis, scheduleDays)
+    if (scheduledAt <= System.currentTimeMillis()) {
+      showMessage("Choose a future time.")
       return
     }
     if (!TimeblockAlarms.canScheduleExact(getApplication())) {
-      _uiState.update { it.copy(pendingSchedule = PendingTimeblockSchedule(timerId, atMillis)) }
+      _uiState.update { it.copy(pendingSchedule = PendingTimeblockSchedule(timerId, scheduledAt, scheduleDays)) }
     } else {
-      applySchedule(timerId, atMillis, exact = true)
+      applySchedule(timerId, scheduledAt, scheduleDays, exact = true)
     }
+  }
+
+  private fun nextScheduledOccurrence(atMillis: Long, scheduleDays: Set<Int>?): Long {
+    if (scheduleDays == null) return atMillis
+    for (offset in 0..7) {
+      val candidate = Calendar.getInstance().apply {
+        timeInMillis = atMillis
+        add(Calendar.DAY_OF_YEAR, offset)
+      }
+      if ((scheduleDays.isEmpty() || candidate.get(Calendar.DAY_OF_WEEK) in scheduleDays) &&
+        candidate.timeInMillis > System.currentTimeMillis()
+      ) return candidate.timeInMillis
+    }
+    return atMillis
   }
 
   fun continuePendingScheduleInexactly() {
     val pending = _uiState.value.pendingSchedule ?: return
     _uiState.update { it.copy(pendingSchedule = null) }
-    applySchedule(pending.timerId, pending.atMillis, exact = false)
+    applySchedule(pending.timerId, pending.atMillis, pending.scheduleDays, exact = false)
   }
 
   fun onResume() {
@@ -407,7 +423,7 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
     val pending = _uiState.value.pendingSchedule ?: return
     if (TimeblockAlarms.canScheduleExact(getApplication())) {
       _uiState.update { it.copy(pendingSchedule = null) }
-      applySchedule(pending.timerId, pending.atMillis, exact = true)
+      applySchedule(pending.timerId, pending.atMillis, pending.scheduleDays, exact = true)
     }
   }
 
@@ -597,13 +613,14 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
     }
   }
 
-  private fun applySchedule(timerId: String, atMillis: Long, exact: Boolean) {
+  private fun applySchedule(timerId: String, atMillis: Long, scheduleDays: Set<Int>?, exact: Boolean) {
     mutateData(transform = { data ->
       data.copy(timers = data.timers.map { timer ->
         if (timer.id == timerId) timer.copy(
           scheduledAtMillis = atMillis,
           endsAtMillis = null,
-          remainingSeconds = timer.durationSeconds
+          remainingSeconds = timer.durationSeconds,
+          scheduleDays = scheduleDays
         ) else timer
       })
     }, afterSave = { _, updated ->

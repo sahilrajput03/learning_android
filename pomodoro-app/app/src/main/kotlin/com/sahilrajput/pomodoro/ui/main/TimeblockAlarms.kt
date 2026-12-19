@@ -17,6 +17,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.sahilrajput.pomodoro.MainActivity
+import java.util.Calendar
 
 internal object TimeblockAlarms {
   const val ACTION_START = "com.sahilrajput.pomodoro.timeblocks.START"
@@ -135,15 +136,36 @@ class TimeblockAlarmReceiver : BroadcastReceiver() {
       TimeblockAlarms.scheduleStart(context, timer, TimeblockAlarms.canScheduleExact(context))
       return
     }
+    val nextScheduledAt = timer.scheduleDays?.let { days ->
+      nextScheduledOccurrence(scheduledAt, days)
+    }
     val running = timer.copy(
-      scheduledAtMillis = null,
+      scheduledAtMillis = nextScheduledAt,
       remainingSeconds = timer.durationSeconds,
       endsAtMillis = now + timer.durationSeconds * 1000L
     )
     storage.save(treeUri, data.copy(timers = data.timers.replace(running)))
     TimeblockAlarms.scheduleFinish(context, running, TimeblockAlarms.canScheduleExact(context))
+    if (nextScheduledAt != null) {
+      TimeblockAlarms.scheduleStart(context, running, TimeblockAlarms.canScheduleExact(context))
+    }
     notifyStateChanged(context)
     postTimeblockNotification(context, "Timer started", running.name, "schedule", running.id.hashCode())
+  }
+
+  private fun nextScheduledOccurrence(fromMillis: Long, scheduleDays: Set<Int>): Long {
+    val isDaily = scheduleDays.isEmpty()
+    val calendar = Calendar.getInstance().apply { timeInMillis = fromMillis }
+    for (offset in 1..8) {
+      val candidate = Calendar.getInstance().apply {
+        timeInMillis = fromMillis
+        add(Calendar.DAY_OF_YEAR, offset)
+      }
+      if (isDaily || candidate.get(Calendar.DAY_OF_WEEK) in scheduleDays) {
+        return candidate.timeInMillis
+      }
+    }
+    return calendar.timeInMillis
   }
 
   private fun finishTimer(context: Context, timerId: String?) {
