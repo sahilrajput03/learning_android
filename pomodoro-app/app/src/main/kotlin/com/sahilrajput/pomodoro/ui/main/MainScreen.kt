@@ -23,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -38,7 +40,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -259,7 +260,7 @@ private fun MainScreenContent(
         it == deviceLockComponent.flattenToShortString()
     }
   }
-  Box(modifier = Modifier.fillMaxSize()) {
+  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
   Scaffold(
     modifier = modifier,
     topBar = {
@@ -302,25 +303,6 @@ private fun MainScreenContent(
           titleContentColor = MaterialTheme.colorScheme.primary
         )
       )
-    },
-    floatingActionButton = {
-      FloatingActionButton(
-        onClick = {
-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && isDeviceLockAccessibilityEnabled()) {
-            if (!DeviceLockAccessibilityService.lockDevice()) {
-              Toast.makeText(context, "Could not lock the device. Disable and re-enable Pomodoro in Accessibility settings.", Toast.LENGTH_LONG).show()
-            }
-          } else {
-            Toast.makeText(
-              context,
-              "Enable Pomodoro screen locking in Accessibility settings.",
-              Toast.LENGTH_LONG
-            ).show()
-            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-          }
-        },
-        modifier = Modifier.semantics { contentDescription = "Lock screen" }
-      ) { Text("🔒", fontSize = 20.sp) }
     }
   ) { padding ->
     Column(modifier = Modifier.fillMaxSize().padding(padding)) {
@@ -409,6 +391,36 @@ private fun MainScreenContent(
     } else {
       RunningScreen(runningRoutineViewModel, modifier = Modifier.weight(1f))
     }
+    }
+    Surface(
+      modifier = Modifier
+        .align(Alignment.TopEnd)
+        .offset(y = maxHeight * 0.60f - 14.dp)
+        .size(28.dp)
+        .clickable(
+          onClick = {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && isDeviceLockAccessibilityEnabled()) {
+              if (!DeviceLockAccessibilityService.lockDevice()) {
+                Toast.makeText(context, "Could not lock the device. Disable and re-enable Pomodoro in Accessibility settings.", Toast.LENGTH_LONG).show()
+              }
+            } else {
+              Toast.makeText(
+                context,
+                "Enable Pomodoro screen locking in Accessibility settings.",
+                Toast.LENGTH_LONG
+              ).show()
+              context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+          }
+        )
+        .semantics { contentDescription = "Lock screen" },
+      shape = CircleShape,
+      color = MaterialTheme.colorScheme.primaryContainer,
+      tonalElevation = 6.dp
+    ) {
+      Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text("🔒", fontSize = 12.sp)
+      }
     }
   }
   }
