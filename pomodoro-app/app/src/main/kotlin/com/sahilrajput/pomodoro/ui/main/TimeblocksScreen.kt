@@ -291,7 +291,14 @@ fun TimeblocksScreen(
           onValueChange = { renameFolderName = it },
           modifier = Modifier.focusRequester(folderNameFocusRequester),
           label = { Text("Folder name") },
-          singleLine = true
+          singleLine = true,
+          trailingIcon = {
+            if (renameFolderName.text.isNotEmpty()) {
+              IconButton(onClick = { renameFolderName = TextFieldValue("") }) {
+                Text("×", style = MaterialTheme.typography.titleMedium)
+              }
+            }
+          }
         )
       },
       confirmButton = {
@@ -337,7 +344,14 @@ fun TimeblocksScreen(
           onValueChange = { renameValue = it },
           modifier = Modifier.focusRequester(renameFocusRequester),
           label = { Text("Timer name") },
-          singleLine = true
+          singleLine = true,
+          trailingIcon = {
+            if (renameValue.text.isNotEmpty()) {
+              IconButton(onClick = { renameValue = TextFieldValue("") }) {
+                Text("×", style = MaterialTheme.typography.titleMedium)
+              }
+            }
+          }
         )
       },
       confirmButton = {

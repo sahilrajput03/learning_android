@@ -317,7 +317,14 @@ fun RecorderScreen(
             onValueChange = { renameName = it },
             label = { Text(if (target?.isDirectory == true) "Folder name" else "File name") },
             singleLine = true,
-            modifier = Modifier.focusRequester(focusRequester)
+            modifier = Modifier.focusRequester(focusRequester),
+            trailingIcon = {
+              if (renameName.text.isNotEmpty()) {
+                IconButton(onClick = { renameName = TextFieldValue("") }) {
+                  Text("×", style = MaterialTheme.typography.titleMedium)
+                }
+              }
+            }
           )
           if (extension != null) {
             Text("The .$extension extension will be kept.", style = MaterialTheme.typography.bodySmall)
