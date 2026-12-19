@@ -21,6 +21,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -427,6 +429,7 @@ private fun FolderRow(
   onRename: () -> Unit,
   onDelete: () -> Unit
 ) {
+  var showOptions by remember(entry.uri) { mutableStateOf(false) }
   Card(shape = RoundedCornerShape(14.dp)) {
     Row(modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
       Checkbox(checked = selected, onCheckedChange = { onSelect() }, enabled = enabled)
@@ -437,8 +440,22 @@ private fun FolderRow(
         Text("📁", modifier = Modifier.padding(end = 12.dp))
         Text(entry.name, style = MaterialTheme.typography.bodyLarge)
       }
-      TextButton(onClick = onRename, enabled = enabled) { Text("Rename") }
-      TextButton(onClick = onDelete, enabled = enabled) { Text("Delete") }
+      Box {
+        IconButton(onClick = { showOptions = true }, enabled = enabled) { Text("⋮") }
+        DropdownMenu(
+          expanded = showOptions,
+          onDismissRequest = { showOptions = false }
+        ) {
+          DropdownMenuItem(
+            text = { Text("Rename") },
+            onClick = { showOptions = false; onRename() }
+          )
+          DropdownMenuItem(
+            text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+            onClick = { showOptions = false; onDelete() }
+          )
+        }
+      }
     }
   }
 }

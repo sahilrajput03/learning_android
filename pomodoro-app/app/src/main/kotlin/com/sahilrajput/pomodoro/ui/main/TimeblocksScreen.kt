@@ -186,30 +186,41 @@ fun TimeblocksScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
           ) {
             items(childFolders, key = { "folder:$it" }) { folder ->
+              var showFolderOptions by remember(folder) { mutableStateOf(false) }
               Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp)
               ) {
                 Row(
-                  modifier = Modifier.fillMaxWidth().padding(16.dp),
+                  modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp),
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
                   verticalAlignment = Alignment.CenterVertically
                 ) {
                   Text(
                     "📁  ${folder.substringAfterLast('/')}",
-                    modifier = Modifier.weight(1f).clickable { currentFolder = folder },
+                    modifier = Modifier.weight(1f).clickable { currentFolder = folder }.padding(vertical = 12.dp),
                     fontWeight = FontWeight.Medium
                   )
-                  TextButton(onClick = { currentFolder = folder }) {
-                    Text("Open", style = MaterialTheme.typography.labelMedium)
-                  }
-                  TextButton(onClick = {
-                    val name = folder.substringAfterLast('/')
-                    renameFolderName = TextFieldValue(name, selection = TextRange(name.length))
-                    renameFolder = folder
-                  }) { Text("Rename") }
-                  TextButton(onClick = { deleteFolder = folder }) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                  Box {
+                    IconButton(onClick = { showFolderOptions = true }) { Text("⋮") }
+                    DropdownMenu(
+                      expanded = showFolderOptions,
+                      onDismissRequest = { showFolderOptions = false }
+                    ) {
+                      DropdownMenuItem(
+                        text = { Text("Rename") },
+                        onClick = {
+                          showFolderOptions = false
+                          val name = folder.substringAfterLast('/')
+                          renameFolderName = TextFieldValue(name, selection = TextRange(name.length))
+                          renameFolder = folder
+                        }
+                      )
+                      DropdownMenuItem(
+                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                        onClick = { showFolderOptions = false; deleteFolder = folder }
+                      )
+                    }
                   }
                 }
               }
