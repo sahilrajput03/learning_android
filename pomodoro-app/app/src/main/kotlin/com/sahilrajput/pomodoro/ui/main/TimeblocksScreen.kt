@@ -661,9 +661,9 @@ private fun NewTimeblockDialog(
   val minutesFocusRequester = remember { FocusRequester() }
   val keyboardController = LocalSoftwareKeyboardController.current
   var name by rememberSaveable { mutableStateOf("") }
-  var hours by rememberSaveable { mutableStateOf("0") }
+  var hours by rememberSaveable { mutableStateOf("") }
   var minutes by rememberSaveable { mutableStateOf("") }
-  var seconds by rememberSaveable { mutableStateOf("0") }
+  var seconds by rememberSaveable { mutableStateOf("") }
   var repeat by rememberSaveable { mutableStateOf(false) }
   LaunchedEffect(Unit) {
     minutesFocusRequester.requestFocus()
