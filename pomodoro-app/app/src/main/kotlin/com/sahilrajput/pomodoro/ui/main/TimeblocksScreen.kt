@@ -570,7 +570,9 @@ private fun TimeblockCard(
           Switch(checked = timer.repeat, onCheckedChange = onRepeatChanged)
         }
         Box {
-          IconButton(onClick = { showOptions = true }) { Text("⋮") }
+          IconButton(onClick = { showOptions = true }) {
+            Text("⋮", color = if (isHighlighted) Color.White else Color.Unspecified)
+          }
           DropdownMenu(
             expanded = showOptions,
             onDismissRequest = { showOptions = false }
