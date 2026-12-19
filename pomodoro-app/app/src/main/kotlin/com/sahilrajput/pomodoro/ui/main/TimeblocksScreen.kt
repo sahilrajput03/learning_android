@@ -499,13 +499,13 @@ private fun TimeblockCard(
         lerp(
           MaterialTheme.colorScheme.surface,
           MaterialTheme.colorScheme.error,
-          0.18f
+          0.55f
         )
       } else if (timer.endsAtMillis != null) {
         lerp(
           MaterialTheme.colorScheme.surface,
           MaterialTheme.colorScheme.primary,
-          0.20f
+          0.72f
         )
       } else {
         CardDefaults.cardColors().containerColor
@@ -516,7 +516,12 @@ private fun TimeblockCard(
       modifier = Modifier.fillMaxWidth().padding(14.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-      Text(timer.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+      Text(
+        timer.name,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = if (!isAlarmSoundActive && timer.endsAtMillis != null) Color.White else Color.Unspecified
+      )
       Text(
         when {
           timer.scheduledAtMillis != null -> "Starts ${formatDateTime(timer.scheduledAtMillis)}"
