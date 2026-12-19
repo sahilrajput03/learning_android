@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Pomodoro App</string>
+    <string name="device_lock_accessibility_description">Allows Pomodoro to lock the device screen using the Android system lock action.</string>
 </resources>

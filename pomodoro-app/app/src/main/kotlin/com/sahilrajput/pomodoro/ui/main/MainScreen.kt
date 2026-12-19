@@ -2,6 +2,7 @@ package com.sahilrajput.pomodoro.ui.main
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -37,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -246,6 +248,18 @@ private fun MainScreenContent(
     }
   }
   BackHandler(enabled = showSettings) { showSettings = false }
+  val deviceLockComponent = ComponentName(context, DeviceLockAccessibilityService::class.java)
+  fun isDeviceLockAccessibilityEnabled(): Boolean {
+    val enabledServices = Settings.Secure.getString(
+      context.contentResolver,
+      Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+    ).orEmpty()
+    return enabledServices.split(':').any {
+      it == deviceLockComponent.flattenToString() ||
+        it == deviceLockComponent.flattenToShortString()
+    }
+  }
+  Box(modifier = Modifier.fillMaxSize()) {
   Scaffold(
     modifier = modifier,
     topBar = {
@@ -288,6 +302,25 @@ private fun MainScreenContent(
           titleContentColor = MaterialTheme.colorScheme.primary
         )
       )
+    },
+    floatingActionButton = {
+      FloatingActionButton(
+        onClick = {
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && isDeviceLockAccessibilityEnabled()) {
+            if (!DeviceLockAccessibilityService.lockDevice()) {
+              Toast.makeText(context, "Could not lock the device. Disable and re-enable Pomodoro in Accessibility settings.", Toast.LENGTH_LONG).show()
+            }
+          } else {
+            Toast.makeText(
+              context,
+              "Enable Pomodoro screen locking in Accessibility settings.",
+              Toast.LENGTH_LONG
+            ).show()
+            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+          }
+        },
+        modifier = Modifier.semantics { contentDescription = "Lock screen" }
+      ) { Text("🔒", fontSize = 20.sp) }
     }
   ) { padding ->
     Column(modifier = Modifier.fillMaxSize().padding(padding)) {
@@ -377,6 +410,7 @@ private fun MainScreenContent(
       RunningScreen(runningRoutineViewModel, modifier = Modifier.weight(1f))
     }
     }
+  }
   }
 }
 
