@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -486,20 +487,38 @@ private fun ScheduleTimerDialog(
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Choose when “$timerName” should start.")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Checkbox(checked = everyDay, onCheckedChange = { everyDay = it })
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+              value = everyDay,
+              role = androidx.compose.ui.semantics.Role.Checkbox,
+              onValueChange = { everyDay = it }
+            ),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Checkbox(checked = everyDay, onCheckedChange = null)
           Text("Run every day")
         }
         if (!everyDay) {
           Text("Run on specific days")
           dayNames.forEachIndexed { index, name ->
             val day = index + 1
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .toggleable(
+                  value = day in selectedDays.value,
+                  role = androidx.compose.ui.semantics.Role.Checkbox,
+                  onValueChange = { checked ->
+                    selectedDays.value = if (checked) selectedDays.value + day else selectedDays.value - day
+                  }
+                ),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
               Checkbox(
                 checked = day in selectedDays.value,
-                onCheckedChange = { checked ->
-                  selectedDays.value = if (checked) selectedDays.value + day else selectedDays.value - day
-                }
+                onCheckedChange = null
               )
               Text(name)
             }
@@ -592,6 +611,7 @@ private fun TimeblockCard(
       ) {
         when {
           timer.scheduledAtMillis != null -> {
+            Button(onClick = onStart, contentPadding = timerButtonPadding) { Text("Start") }
             OutlinedButton(onClick = onReset, contentPadding = timerButtonPadding) { Text("Cancel schedule") }
           }
           timer.endsAtMillis != null -> Button(onClick = onPause, contentPadding = timerButtonPadding) { Text("Pause") }
