@@ -490,6 +490,7 @@ private fun TimeblockCard(
   onStopAlarmSound: () -> Unit
 ) {
   val timerButtonPadding = PaddingValues(horizontal = 11.76.dp, vertical = 3.92.dp)
+  val isHighlighted = !isAlarmSoundActive && timer.endsAtMillis != null || isAlarmSoundActive
   var showOptions by remember(timer.id) { mutableStateOf(false) }
   Card(
     modifier = Modifier.fillMaxWidth(),
@@ -520,7 +521,7 @@ private fun TimeblockCard(
         timer.name,
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.SemiBold,
-        color = if (!isAlarmSoundActive && timer.endsAtMillis != null) Color.White else Color.Unspecified
+        color = if (isHighlighted) Color.White else Color.Unspecified
       )
       Text(
         when {
@@ -533,7 +534,7 @@ private fun TimeblockCard(
           else -> formatDuration(timer.durationSeconds)
         },
         style = MaterialTheme.typography.bodyMedium,
-        color = if (!isAlarmSoundActive && timer.endsAtMillis != null) {
+        color = if (isHighlighted) {
           Color.White
         } else {
           MaterialTheme.colorScheme.onSurfaceVariant
@@ -552,14 +553,20 @@ private fun TimeblockCard(
           else -> Button(onClick = onStart, contentPadding = timerButtonPadding) { Text(if (timer.remainingSeconds < timer.durationSeconds) "Resume" else "Start") }
         }
         if (timer.endsAtMillis != null || timer.remainingSeconds < timer.durationSeconds) {
-          OutlinedButton(onClick = onReset, contentPadding = timerButtonPadding) { Text("Reset") }
+          OutlinedButton(onClick = onReset, contentPadding = timerButtonPadding) {
+            Text("Reset", color = if (isHighlighted) Color.White else Color.Unspecified)
+          }
         }
         Row(
           modifier = Modifier.padding(start = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-          Text("Repeat", style = MaterialTheme.typography.labelLarge)
+          Text(
+            "Repeat",
+            style = MaterialTheme.typography.labelLarge,
+            color = if (isHighlighted) Color.White else Color.Unspecified
+          )
           Switch(checked = timer.repeat, onCheckedChange = onRepeatChanged)
         }
         Box {
