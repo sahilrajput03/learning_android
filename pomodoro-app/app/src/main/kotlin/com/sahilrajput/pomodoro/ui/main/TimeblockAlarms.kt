@@ -45,6 +45,10 @@ internal object TimeblockAlarms {
     cancel(context, timerId, ACTION_FINISH)
   }
 
+  fun cancelFinish(context: Context, timerId: String) {
+    cancel(context, timerId, ACTION_FINISH)
+  }
+
   fun stopAlarmSound(context: Context, timerId: String? = null) {
     val intent = Intent(context, TimeblockAlarmReceiver::class.java)
       .setAction(ACTION_STOP_ALARM_SOUND)
@@ -117,10 +121,8 @@ class TimeblockAlarmReceiver : BroadcastReceiver() {
     val data = TimeblockStorage(context).load(treeUri)
     val exact = TimeblockAlarms.canScheduleExact(context)
     data.timers.forEach { timer ->
-      when {
-        timer.scheduledAtMillis != null -> TimeblockAlarms.scheduleStart(context, timer, exact)
-        timer.endsAtMillis != null -> TimeblockAlarms.scheduleFinish(context, timer, exact)
-      }
+      if (timer.scheduledAtMillis != null) TimeblockAlarms.scheduleStart(context, timer, exact)
+      if (timer.endsAtMillis != null) TimeblockAlarms.scheduleFinish(context, timer, exact)
     }
   }
 
@@ -212,7 +214,7 @@ class TimeblockAlarmReceiver : BroadcastReceiver() {
       val data = storage.load(treeUri)
       val updatedTimers = data.timers.map { timer ->
         if (timer.id in timerIds) {
-          timer.copy(remainingSeconds = 0, scheduledAtMillis = null, endsAtMillis = null)
+          timer.copy(remainingSeconds = 0, endsAtMillis = null)
         } else {
           timer
         }
@@ -222,7 +224,7 @@ class TimeblockAlarmReceiver : BroadcastReceiver() {
         notifyStateChanged(context)
       }
     } finally {
-      timerIds.forEach { TimeblockAlarms.cancel(context, it) }
+      timerIds.forEach { TimeblockAlarms.cancelFinish(context, it) }
       if (timerId == null) TimeblockAlarmSoundService.stop(context)
       else TimeblockAlarmSoundService.stopTimer(context, timerId)
     }

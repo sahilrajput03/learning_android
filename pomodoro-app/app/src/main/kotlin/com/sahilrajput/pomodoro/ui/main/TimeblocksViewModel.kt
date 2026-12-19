@@ -301,10 +301,8 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
         TimeblockAlarms.cancel(getApplication(), timerId)
         updated.timers.firstOrNull { it.id == timerId }?.let { timer ->
           val exact = TimeblockAlarms.canScheduleExact(getApplication())
-          when {
-            timer.scheduledAtMillis != null -> TimeblockAlarms.scheduleStart(getApplication(), timer, exact)
-            timer.endsAtMillis != null -> TimeblockAlarms.scheduleFinish(getApplication(), timer, exact)
-          }
+          if (timer.scheduledAtMillis != null) TimeblockAlarms.scheduleStart(getApplication(), timer, exact)
+          if (timer.endsAtMillis != null) TimeblockAlarms.scheduleFinish(getApplication(), timer, exact)
         }
       }
     )
@@ -341,14 +339,13 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
         if (timer.id != timerId) timer else {
           val remaining = timer.remainingSeconds.takeIf { it > 0 } ?: timer.durationSeconds
           timer.copy(
-            scheduledAtMillis = null,
             remainingSeconds = remaining,
             endsAtMillis = System.currentTimeMillis() + remaining * 1000L
           )
         }
       })
-    }, afterSave = { old, updated ->
-      old.timers.firstOrNull { it.id == timerId }?.let { TimeblockAlarms.cancel(getApplication(), it.id) }
+    }, afterSave = { _, updated ->
+      TimeblockAlarms.cancelFinish(getApplication(), timerId)
       updated.timers.firstOrNull { it.id == timerId }?.let {
         TimeblockAlarms.scheduleFinish(getApplication(), it, TimeblockAlarms.canScheduleExact(getApplication()))
       }
@@ -365,18 +362,54 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
             endsAtMillis = null
           )
       })
-    }, afterSave = { _, _ -> TimeblockAlarms.cancel(getApplication(), timerId) })
+    }, afterSave = { _, _ -> TimeblockAlarms.cancelFinish(getApplication(), timerId) })
   }
 
   fun resetTimer(timerId: String) {
     dismissAlarmIndicator(timerId)
     TimeblockAlarmSoundService.stopTimer(getApplication(), timerId)
+    val now = System.currentTimeMillis()
+    mutateData(transform = { data ->
+      data.copy(timers = data.timers.map { timer ->
+        if (timer.id != timerId) timer else {
+          val scheduledAt = timer.scheduledAtMillis?.let { existing ->
+            if (existing <= now && timer.scheduleDays != null) {
+              nextScheduledOccurrence(existing, timer.scheduleDays)
+            } else existing
+          }
+          timer.copy(
+            remainingSeconds = timer.durationSeconds,
+            scheduledAtMillis = scheduledAt,
+            endsAtMillis = null
+          )
+        }
+      })
+    }, afterSave = { _, updated ->
+      updated.timers.firstOrNull { it.id == timerId }?.let { timer ->
+        if (timer.scheduledAtMillis == null) {
+          TimeblockAlarms.cancel(getApplication(), timerId)
+        } else {
+          TimeblockAlarms.cancelFinish(getApplication(), timerId)
+          TimeblockAlarms.scheduleStart(
+            getApplication(),
+            timer,
+            TimeblockAlarms.canScheduleExact(getApplication())
+          )
+        }
+      }
+    })
+  }
+
+  fun cancelScheduledTimer(timerId: String) {
+    dismissAlarmIndicator(timerId)
+    TimeblockAlarmSoundService.stopTimer(getApplication(), timerId)
     mutateData(transform = { data ->
       data.copy(timers = data.timers.map { timer ->
         if (timer.id == timerId) timer.copy(
-          remainingSeconds = timer.durationSeconds,
           scheduledAtMillis = null,
-          endsAtMillis = null
+          scheduleDays = null,
+          endsAtMillis = null,
+          remainingSeconds = timer.durationSeconds
         ) else timer
       })
     }, afterSave = { _, _ -> TimeblockAlarms.cancel(getApplication(), timerId) })
@@ -554,10 +587,8 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
           try {
             val exact = TimeblockAlarms.canScheduleExact(getApplication())
             data.timers.forEach { timer ->
-              when {
-                timer.scheduledAtMillis != null -> TimeblockAlarms.scheduleStart(getApplication(), timer, exact)
-                timer.endsAtMillis != null -> TimeblockAlarms.scheduleFinish(getApplication(), timer, exact)
-              }
+              if (timer.scheduledAtMillis != null) TimeblockAlarms.scheduleStart(getApplication(), timer, exact)
+              if (timer.endsAtMillis != null) TimeblockAlarms.scheduleFinish(getApplication(), timer, exact)
             }
           } catch (error: SecurityException) {
             showMessage("Could not restore a timer alarm: ${error.message ?: "permission denied"}")

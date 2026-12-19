@@ -244,6 +244,7 @@ fun TimeblocksScreen(
                 onStart = { withNotificationPermission { viewModel.startTimer(timer.id) } },
                 onPause = { viewModel.pauseTimer(timer.id) },
                 onReset = { viewModel.resetTimer(timer.id) },
+                onCancelSchedule = { viewModel.cancelScheduledTimer(timer.id) },
                 onRepeatChanged = { viewModel.setRepeat(timer.id, it) },
                 onChangeTime = { changeTimeTimer = timer },
                 onRename = {
@@ -551,6 +552,7 @@ private fun TimeblockCard(
   onDelete: () -> Unit,
   onMove: () -> Unit,
   onSchedule: () -> Unit,
+  onCancelSchedule: () -> Unit,
   isAlarmSoundActive: Boolean,
   onStopAlarmSound: () -> Unit
 ) {
@@ -588,14 +590,15 @@ private fun TimeblockCard(
         fontWeight = FontWeight.SemiBold,
         color = if (isHighlighted) Color.White else Color.Unspecified
       )
+      val isActiveOrPausedOrFinished = timer.endsAtMillis != null || timer.remainingSeconds < timer.durationSeconds
       Text(
         when {
-          timer.scheduledAtMillis != null -> "Starts ${formatDateTime(timer.scheduledAtMillis)}"
           timer.endsAtMillis != null ->
             "${formatDuration(timer.remainingSeconds)} / ${formatDuration(timer.durationSeconds)}"
           timer.remainingSeconds == 0 -> "Finished · ${formatDuration(timer.durationSeconds)}"
           timer.remainingSeconds < timer.durationSeconds ->
             "${formatDuration(timer.remainingSeconds)} / ${formatDuration(timer.durationSeconds)}"
+          timer.scheduledAtMillis != null -> "Starts ${formatDateTime(timer.scheduledAtMillis)}"
           else -> formatDuration(timer.durationSeconds)
         },
         style = MaterialTheme.typography.bodyMedium,
@@ -605,20 +608,32 @@ private fun TimeblockCard(
           MaterialTheme.colorScheme.onSurfaceVariant
         }
       )
+      if (timer.scheduledAtMillis != null && isActiveOrPausedOrFinished) {
+        Text(
+          "Starts ${formatDateTime(timer.scheduledAtMillis)}",
+          style = MaterialTheme.typography.bodySmall,
+          color = if (isHighlighted) {
+            Color.White.copy(alpha = 0.85f)
+          } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+          }
+        )
+      }
       Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
       ) {
         when {
-          timer.scheduledAtMillis != null -> {
-            Button(onClick = onStart, contentPadding = timerButtonPadding) { Text("Start") }
-            OutlinedButton(onClick = onReset, contentPadding = timerButtonPadding) { Text("Cancel schedule") }
-          }
           timer.endsAtMillis != null -> Button(onClick = onPause, contentPadding = timerButtonPadding) { Text("Pause") }
           timer.remainingSeconds == 0 -> Button(onClick = onStart, contentPadding = timerButtonPadding) { Text("Start") }
-          else -> Button(onClick = onStart, contentPadding = timerButtonPadding) { Text(if (timer.remainingSeconds < timer.durationSeconds) "Resume" else "Start") }
+          timer.remainingSeconds < timer.durationSeconds -> Button(onClick = onStart, contentPadding = timerButtonPadding) { Text("Resume") }
+          timer.scheduledAtMillis != null -> {
+            Button(onClick = onStart, contentPadding = timerButtonPadding) { Text("Start") }
+            OutlinedButton(onClick = onCancelSchedule, contentPadding = timerButtonPadding) { Text("Cancel schedule") }
+          }
+          else -> Button(onClick = onStart, contentPadding = timerButtonPadding) { Text("Start") }
         }
-        if (timer.endsAtMillis != null || timer.remainingSeconds < timer.durationSeconds) {
+        if (isActiveOrPausedOrFinished) {
           OutlinedButton(onClick = onReset, contentPadding = timerButtonPadding) {
             Text("Reset", color = if (isHighlighted) Color.White else Color.Unspecified)
           }
@@ -660,6 +675,11 @@ private fun TimeblockCard(
               DropdownMenuItem(
                 text = { Text("Schedule") },
                 onClick = { showOptions = false; onSchedule() }
+              )
+            } else {
+              DropdownMenuItem(
+                text = { Text("Cancel schedule") },
+                onClick = { showOptions = false; onCancelSchedule() }
               )
             }
             DropdownMenuItem(
