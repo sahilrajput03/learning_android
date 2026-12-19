@@ -33,6 +33,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -40,6 +41,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -158,22 +160,31 @@ fun TimeblocksScreen(
             Text(currentFolder, style = MaterialTheme.typography.bodyMedium)
           }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          OutlinedButton(
-            onClick = { createFolderName = ""; showCreateFolder = true },
-            contentPadding = PaddingValues(horizontal = 8.dp)
-          ) { Text("New folder", maxLines = 1) }
-          Button(
-            onClick = { showCreateTimer = true },
-            contentPadding = PaddingValues(horizontal = 8.dp)
-          ) { Text("New timer", maxLines = 1) }
-          OutlinedButton(
-            onClick = {
-              if (state.isTimerSoundPlaying) viewModel.stopTimerSound() else viewModel.testTimerSound()
-            },
-            contentPadding = PaddingValues(horizontal = 8.dp)
-          ) {
-            Text(if (state.isTimerSoundPlaying) "Stop test" else "Test sound", maxLines = 1)
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+              onClick = { createFolderName = ""; showCreateFolder = true },
+              modifier = Modifier.height(32.dp),
+              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+            ) { Text("New folder", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+            Button(
+              onClick = { showCreateTimer = true },
+              modifier = Modifier.height(32.dp),
+              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+            ) { Text("New timer", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+            OutlinedButton(
+              onClick = {
+                if (state.isTimerSoundPlaying) viewModel.stopTimerSound() else viewModel.testTimerSound()
+              },
+              modifier = Modifier.height(32.dp),
+              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+            ) {
+              Text(
+                if (state.isTimerSoundPlaying) "Stop test" else "Test sound",
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1
+              )
+            }
           }
         }
         if (state.isLoading) {
