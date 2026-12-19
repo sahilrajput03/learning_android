@@ -240,7 +240,10 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
       afterSave = { old, updated ->
         val remainingIds = updated.timers.mapTo(mutableSetOf()) { it.id }
         old.timers.filterNot { it.id in remainingIds }
-          .forEach { TimeblockAlarms.cancel(getApplication(), it.id) }
+          .forEach {
+            TimeblockAlarms.cancel(getApplication(), it.id)
+            TimeblockAlarmSoundService.stopTimer(getApplication(), it.id)
+          }
       }
     )
   }
@@ -310,7 +313,10 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
     if (_uiState.value.pendingSchedule?.timerId == timerId) cancelPendingSchedule()
     mutateData(
       transform = { data -> data.copy(timers = data.timers.filterNot { it.id == timerId }) },
-      afterSave = { _, _ -> TimeblockAlarms.cancel(getApplication(), timerId) }
+      afterSave = { _, _ ->
+        TimeblockAlarms.cancel(getApplication(), timerId)
+        TimeblockAlarmSoundService.stopTimer(getApplication(), timerId)
+      }
     )
   }
 

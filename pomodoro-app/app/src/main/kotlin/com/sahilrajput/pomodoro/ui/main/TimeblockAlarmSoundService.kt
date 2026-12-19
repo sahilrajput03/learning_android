@@ -273,7 +273,6 @@ class TimeblockAlarmSoundService : Service() {
     }
 
     fun stopTimer(context: Context, timerId: String) {
-      if (timerId !in activeTimerIds(context)) return
       context.startService(
         Intent(context, TimeblockAlarmSoundService::class.java)
           .setAction(ACTION_REMOVE_TIMER)
