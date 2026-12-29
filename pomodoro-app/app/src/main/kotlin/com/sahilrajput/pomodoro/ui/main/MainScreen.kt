@@ -224,6 +224,7 @@ private fun MainScreenContent(
 ) {
   val activity = LocalContext.current as? MainActivity
   var showSettings by rememberSaveable { mutableStateOf(false) }
+  var isFocusView by rememberSaveable { mutableStateOf(false) }
   var selectedTab by rememberSaveable { mutableStateOf(activity?.requestedTab ?: 0) }
   val requestedTab = activity?.requestedTab
   LaunchedEffect(requestedTab) {
@@ -254,6 +255,7 @@ private fun MainScreenContent(
     }
   }
   BackHandler(enabled = showSettings) { showSettings = false }
+  BackHandler(enabled = isFocusView) { isFocusView = false }
   val deviceLockComponent = ComponentName(context, DeviceLockAccessibilityService::class.java)
   fun isDeviceLockAccessibilityEnabled(): Boolean {
     val enabledServices = Settings.Secure.getString(
@@ -269,6 +271,7 @@ private fun MainScreenContent(
   Scaffold(
     modifier = modifier,
     topBar = {
+      if (!isFocusView) {
       CenterAlignedTopAppBar(
         title = {
           Text(
@@ -308,10 +311,11 @@ private fun MainScreenContent(
           titleContentColor = MaterialTheme.colorScheme.primary
         )
       )
+      }
     }
   ) { padding ->
     Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-    if (!showSettings) {
+    if (!showSettings && !isFocusView) {
       PrimaryScrollableTabRow(
         selectedTabIndex = selectedTab,
         edgePadding = 0.dp,
@@ -372,6 +376,8 @@ private fun MainScreenContent(
     } else if (selectedTab == 0) {
       TimerContent(
         state = state,
+        isFocusView = isFocusView,
+        onToggleFocusView = { isFocusView = !isFocusView },
         onStartPause = onStartPause,
         onStartNextPhase = onStartNextPhase,
         onStopAlert = onStopAlert,
@@ -399,7 +405,7 @@ private fun MainScreenContent(
       RunningScreen(runningRoutineViewModel, modifier = Modifier.weight(1f))
     }
     }
-    Surface(
+    if (!isFocusView) Surface(
       modifier = Modifier
         .align(Alignment.TopEnd)
         .offset(y = maxHeight * 0.60f - 14.dp)
@@ -436,6 +442,8 @@ private fun MainScreenContent(
 @Composable
 private fun TimerContent(
   state: TimerUiState,
+  isFocusView: Boolean,
+  onToggleFocusView: () -> Unit,
   onStartPause: () -> Unit,
   onStartNextPhase: () -> Unit,
   onStopAlert: () -> Unit,
@@ -448,6 +456,25 @@ private fun TimerContent(
   onToggleShuffle: () -> Unit,
   modifier: Modifier = Modifier
 ) {
+  if (isFocusView) {
+    Box(
+      modifier = modifier.fillMaxSize()
+        .background(animatedGradientBrush(state.gradientStyleIndex, state.gradientAnimationSpeed))
+    ) {
+      Text(
+        if (state.phase == TimerPhase.Focus) "Focussing" else "Break",
+        modifier = Modifier.align(Alignment.Center),
+        color = Color.White,
+        style = MaterialTheme.typography.headlineMedium,
+        fontWeight = FontWeight.Medium
+      )
+      OutlinedButton(
+        onClick = onToggleFocusView,
+        modifier = Modifier.align(Alignment.TopEnd).padding(16.dp)
+      ) { Text("Exit focus view") }
+    }
+    return
+  }
   val uriHandler = LocalUriHandler.current
   Column(
     modifier = modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp),
@@ -486,15 +513,14 @@ private fun TimerContent(
     Text(state.message, style = MaterialTheme.typography.bodyMedium)
     val canReset = state.isRunning || state.phase != TimerPhase.Focus || state.remainingSeconds != state.focusDurationSeconds
     val canStartNextPhase = state.isRunning
-    if (canReset || canStartNextPhase) {
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (canReset) OutlinedButton(onClick = onReset) { Text("Reset") }
-        if (canStartNextPhase) {
-          OutlinedButton(onClick = onStartNextPhase) {
-            Text(if (state.phase == TimerPhase.Focus) "Start break" else "Start focusing")
-          }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      if (canReset) OutlinedButton(onClick = onReset) { Text("Reset") }
+      if (canStartNextPhase) {
+        OutlinedButton(onClick = onStartNextPhase) {
+          Text(if (state.phase == TimerPhase.Focus) "Start break" else "Start focusing")
         }
       }
+      OutlinedButton(onClick = onToggleFocusView) { Text("Focus view") }
     }
     if (state.isAlertPlaying) {
       Button(onClick = onStopAlert) { Text("Stop ringing") }
