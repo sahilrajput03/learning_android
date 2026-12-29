@@ -174,6 +174,11 @@ fun TimeblocksScreen(
               contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
             ) { Text("New timer", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
             OutlinedButton(
+              onClick = { viewModel.createStopwatch(currentFolder) },
+              modifier = Modifier.height(32.dp),
+              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+            ) { Text("New stopwatch", style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+            OutlinedButton(
               onClick = {
                 if (state.isTimerSoundPlaying) viewModel.stopTimerSound() else viewModel.testTimerSound()
               },
@@ -557,7 +562,9 @@ private fun TimeblockCard(
   onStopAlarmSound: () -> Unit
 ) {
   val timerButtonPadding = PaddingValues(horizontal = 11.76.dp, vertical = 3.92.dp)
-  val isHighlighted = !isAlarmSoundActive && timer.endsAtMillis != null || isAlarmSoundActive
+  val isHighlighted = !isAlarmSoundActive && (
+    timer.endsAtMillis != null || (timer.isStopwatch && timer.stopwatchStartedAtMillis != null)
+  ) || isAlarmSoundActive
   var showOptions by remember(timer.id) { mutableStateOf(false) }
   Card(
     modifier = Modifier.fillMaxWidth(),
@@ -569,7 +576,7 @@ private fun TimeblockCard(
           MaterialTheme.colorScheme.error,
           0.55f
         )
-      } else if (timer.endsAtMillis != null) {
+      } else if (timer.endsAtMillis != null || (timer.isStopwatch && timer.stopwatchStartedAtMillis != null)) {
         lerp(
           MaterialTheme.colorScheme.surface,
           MaterialTheme.colorScheme.primary,
@@ -590,9 +597,14 @@ private fun TimeblockCard(
         fontWeight = FontWeight.SemiBold,
         color = if (isHighlighted) Color.White else Color.Unspecified
       )
-      val isActiveOrPausedOrFinished = timer.endsAtMillis != null || timer.remainingSeconds < timer.durationSeconds
+      val isStopwatchRunning = timer.isStopwatch && timer.stopwatchStartedAtMillis != null
+      val isActiveOrPausedOrFinished = if (timer.isStopwatch) {
+        isStopwatchRunning || timer.elapsedMillis > 0L
+      } else timer.endsAtMillis != null || timer.remainingSeconds < timer.durationSeconds
       Text(
-        when {
+        if (timer.isStopwatch) {
+          formatStopwatchDuration(timer.elapsedMillis)
+        } else when {
           timer.endsAtMillis != null ->
             "${formatDuration(timer.remainingSeconds)} / ${formatDuration(timer.durationSeconds)}"
           timer.remainingSeconds == 0 -> "Finished · ${formatDuration(timer.durationSeconds)}"
@@ -624,6 +636,8 @@ private fun TimeblockCard(
         horizontalArrangement = Arrangement.spacedBy(4.dp)
       ) {
         when {
+          timer.isStopwatch && isStopwatchRunning -> Button(onClick = onPause, contentPadding = timerButtonPadding) { Text("Pause") }
+          timer.isStopwatch -> Button(onClick = onStart, contentPadding = timerButtonPadding) { Text(if (timer.elapsedMillis > 0L) "Resume" else "Start") }
           timer.endsAtMillis != null -> Button(onClick = onPause, contentPadding = timerButtonPadding) { Text("Pause") }
           timer.remainingSeconds == 0 -> Button(onClick = onStart, contentPadding = timerButtonPadding) { Text("Start") }
           timer.remainingSeconds < timer.durationSeconds -> Button(onClick = onStart, contentPadding = timerButtonPadding) { Text("Resume") }
@@ -638,7 +652,7 @@ private fun TimeblockCard(
             Text("Reset", color = if (isHighlighted) Color.White else Color.Unspecified)
           }
         }
-        Row(
+        if (!timer.isStopwatch) Row(
           modifier = Modifier.padding(start = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -658,7 +672,7 @@ private fun TimeblockCard(
             expanded = showOptions,
             onDismissRequest = { showOptions = false }
           ) {
-            DropdownMenuItem(
+            if (!timer.isStopwatch) DropdownMenuItem(
               text = { Text("Change time") },
               onClick = { showOptions = false; onChangeTime() }
             )
@@ -671,12 +685,12 @@ private fun TimeblockCard(
               enabled = folders.isNotEmpty(),
               onClick = { showOptions = false; onMove() }
             )
-            if (timer.scheduledAtMillis == null) {
+            if (!timer.isStopwatch && timer.scheduledAtMillis == null) {
               DropdownMenuItem(
                 text = { Text("Schedule") },
                 onClick = { showOptions = false; onSchedule() }
               )
-            } else {
+            } else if (!timer.isStopwatch) {
               DropdownMenuItem(
                 text = { Text("Cancel schedule") },
                 onClick = { showOptions = false; onCancelSchedule() }
@@ -944,6 +958,15 @@ private fun formatDuration(seconds: Int): String {
   val remainder = safe % 60
   return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, remainder)
   else "%02d:%02d".format(minutes, remainder)
+}
+
+private fun formatStopwatchDuration(elapsedMillis: Long): String {
+  val totalSeconds = (elapsedMillis.coerceAtLeast(0L) / 1000L)
+  val hours = totalSeconds / 3600
+  val minutes = (totalSeconds % 3600) / 60
+  val seconds = totalSeconds % 60
+  return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds)
+  else "%02d:%02d".format(minutes, seconds)
 }
 
 private fun formatDateTime(epochMillis: Long): String =

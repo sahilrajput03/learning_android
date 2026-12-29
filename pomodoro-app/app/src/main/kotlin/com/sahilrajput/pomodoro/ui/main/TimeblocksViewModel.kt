@@ -166,6 +166,19 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
     })
   }
 
+  fun createStopwatch(folder: String, name: String? = null) {
+    mutateData(transform = { data ->
+      val stopwatch = Timeblock(
+        name = name?.trim()?.takeIf { it.isNotEmpty() } ?: defaultTimeblockName(data.timers.map { it.name }),
+        durationSeconds = 0,
+        remainingSeconds = 0,
+        folder = folder,
+        isStopwatch = true
+      )
+      data.copy(timers = listOf(stopwatch) + data.timers)
+    })
+  }
+
   fun createFolder(name: String, parent: String) {
     val cleanName = name.trim().trim('/')
     if (cleanName.isBlank() || cleanName.contains('/')) {
@@ -332,6 +345,16 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun startTimer(timerId: String) {
+    if (_uiState.value.timers.firstOrNull { it.id == timerId }?.isStopwatch == true) {
+      mutateData(transform = { data ->
+        val now = System.currentTimeMillis()
+        data.copy(timers = data.timers.map { timer ->
+          if (timer.id != timerId || !timer.isStopwatch || timer.stopwatchStartedAtMillis != null) timer
+          else timer.copy(stopwatchStartedAtMillis = now)
+        })
+      })
+      return
+    }
     dismissAlarmIndicator(timerId)
     TimeblockAlarmSoundService.stopTimer(getApplication(), timerId)
     mutateData(transform = { data ->
@@ -353,6 +376,18 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun pauseTimer(timerId: String) {
+    if (_uiState.value.timers.firstOrNull { it.id == timerId }?.isStopwatch == true) {
+      val now = System.currentTimeMillis()
+      mutateData(transform = { data ->
+        data.copy(timers = data.timers.map { timer ->
+          if (timer.id != timerId || !timer.isStopwatch) timer else {
+            val elapsed = timer.elapsedMillis + (timer.stopwatchStartedAtMillis?.let { (now - it).coerceAtLeast(0L) } ?: 0L)
+            timer.copy(elapsedMillis = elapsed, stopwatchStartedAtMillis = null)
+          }
+        })
+      })
+      return
+    }
     val now = System.currentTimeMillis()
     mutateData(transform = { data ->
       data.copy(timers = data.timers.map { timer ->
@@ -366,6 +401,14 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun resetTimer(timerId: String) {
+    if (_uiState.value.timers.firstOrNull { it.id == timerId }?.isStopwatch == true) {
+      mutateData(transform = { data ->
+        data.copy(timers = data.timers.map { timer ->
+          if (timer.id == timerId) timer.copy(elapsedMillis = 0L, stopwatchStartedAtMillis = null) else timer
+        })
+      })
+      return
+    }
     dismissAlarmIndicator(timerId)
     TimeblockAlarmSoundService.stopTimer(getApplication(), timerId)
     val now = System.currentTimeMillis()
@@ -588,8 +631,16 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
         // the stale duration until the next ticker tick.
         val now = System.currentTimeMillis()
         val currentTimers = data.timers.map { timer ->
-          val endsAt = timer.endsAtMillis ?: return@map timer
-          timer.copy(remainingSeconds = ((endsAt - now + 999) / 1000).toInt().coerceAtLeast(0))
+          if (timer.isStopwatch) {
+            val startedAt = timer.stopwatchStartedAtMillis
+            if (startedAt == null) timer else timer.copy(
+              elapsedMillis = timer.elapsedMillis + (now - startedAt).coerceAtLeast(0L),
+              stopwatchStartedAtMillis = now
+            )
+          } else {
+            val endsAt = timer.endsAtMillis ?: return@map timer
+            timer.copy(remainingSeconds = ((endsAt - now + 999) / 1000).toInt().coerceAtLeast(0))
+          }
         }
         _uiState.update { it.copy(folders = data.folders, timers = currentTimers, isLoading = false) }
         if (restoreAlarms) {
@@ -682,7 +733,7 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
     timers.forEach { timer ->
       if ((timer.endsAtMillis ?: Long.MIN_VALUE) > now) dismissedAlarmTimerIds.remove(timer.id)
     }
-    if (timers.none { it.endsAtMillis != null }) return
+    if (timers.none { it.endsAtMillis != null || (it.isStopwatch && it.stopwatchStartedAtMillis != null) }) return
     val hasExpiredTimer = timers.any { (it.endsAtMillis ?: Long.MAX_VALUE) <= now }
     if (hasExpiredTimer && now - lastExpiredRefreshMillis >= 5000) {
       lastExpiredRefreshMillis = now
@@ -690,8 +741,16 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
     }
     _uiState.update { state ->
       state.copy(timers = state.timers.map { timer ->
-        val endsAt = timer.endsAtMillis ?: return@map timer
-        timer.copy(remainingSeconds = ((endsAt - now + 999) / 1000).toInt().coerceAtLeast(0))
+        if (timer.isStopwatch) {
+          val startedAt = timer.stopwatchStartedAtMillis ?: return@map timer
+          timer.copy(
+            elapsedMillis = timer.elapsedMillis + (now - startedAt).coerceAtLeast(0L),
+            stopwatchStartedAtMillis = now
+          )
+        } else {
+          val endsAt = timer.endsAtMillis ?: return@map timer
+          timer.copy(remainingSeconds = ((endsAt - now + 999) / 1000).toInt().coerceAtLeast(0))
+        }
       })
     }
   }

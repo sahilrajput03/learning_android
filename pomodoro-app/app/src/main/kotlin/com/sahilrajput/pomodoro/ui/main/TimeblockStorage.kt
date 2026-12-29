@@ -18,7 +18,10 @@ data class Timeblock(
   val folder: String = "",
   val scheduledAtMillis: Long? = null,
   val endsAtMillis: Long? = null,
-  val scheduleDays: Set<Int>? = null
+  val scheduleDays: Set<Int>? = null,
+  val isStopwatch: Boolean = false,
+  val elapsedMillis: Long = 0L,
+  val stopwatchStartedAtMillis: Long? = null
 )
 
 internal data class TimeblockData(
@@ -46,7 +49,10 @@ internal class TimeblockStorage(private val context: Context) {
           folder = item.optString("folder"),
           scheduledAtMillis = item.optNullableLong("scheduledAtMillis"),
           endsAtMillis = item.optNullableLong("endsAtMillis"),
-          scheduleDays = item.optJSONArray("scheduleDays")?.toIntSet()
+          scheduleDays = item.optJSONArray("scheduleDays")?.toIntSet(),
+          isStopwatch = item.optBoolean("isStopwatch", false),
+          elapsedMillis = item.optLong("elapsedMillis", 0L),
+          stopwatchStartedAtMillis = item.optNullableLong("stopwatchStartedAtMillis")
         )
       }
     }
@@ -73,6 +79,9 @@ internal class TimeblockStorage(private val context: Context) {
               .put("scheduleDays", timer.scheduleDays?.let { days ->
                 JSONArray().apply { days.sorted().forEach { put(it) } }
               } ?: JSONObject.NULL)
+              .put("isStopwatch", timer.isStopwatch)
+              .put("elapsedMillis", timer.elapsedMillis)
+              .put("stopwatchStartedAtMillis", timer.stopwatchStartedAtMillis ?: JSONObject.NULL)
           )
         }
       })
