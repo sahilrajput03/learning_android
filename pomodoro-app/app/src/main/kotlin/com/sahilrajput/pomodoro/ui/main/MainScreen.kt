@@ -447,12 +447,20 @@ private fun TimerContent(
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(20.dp)
   ) {
-    Text(
-      "Tasks",
-      modifier = Modifier.clickable { uriHandler.openUri("https://sahilrajput.com/home") },
-      color = MaterialTheme.colorScheme.primary,
-      style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline)
-    )
+    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+      Text(
+        "Tasks",
+        modifier = Modifier.clickable { uriHandler.openUri("https://sahilrajput.com/home") },
+        color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline)
+      )
+      Text(
+        "Notes",
+        modifier = Modifier.clickable { uriHandler.openUri("https://sahilrajput.com/file-explorer/") },
+        color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline)
+      )
+    }
     GradientStyleSelector(state.gradientStyleIndex, onSelectGradient)
     Text(state.phase.label.uppercase(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
     Box(
