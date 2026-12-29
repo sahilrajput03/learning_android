@@ -494,6 +494,11 @@ private fun TimerContent(
 ) {
   var showCustomDurationDialog by rememberSaveable { mutableStateOf(false) }
   var customDurationInput by rememberSaveable { mutableStateOf("") }
+  val sessionsTowardLongBreak = if (state.phase == TimerPhase.LongBreak) {
+    state.longBreakEvery
+  } else {
+    state.completedFocusSessions % state.longBreakEvery
+  }
   if (isFocusView) {
     Box(
       modifier = modifier.fillMaxSize()
@@ -571,6 +576,12 @@ private fun TimerContent(
         Text(formatTime(state.remainingSeconds), fontSize = 56.sp, fontWeight = FontWeight.Light, color = Color.White)
         Text(if (state.isRunning) "Tap to pause" else "Tap to start", style = MaterialTheme.typography.labelLarge, color = Color.White)
       }
+      Text(
+        "$sessionsTowardLongBreak/${state.longBreakEvery}",
+        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp),
+        style = MaterialTheme.typography.labelSmall,
+        color = Color.White
+      )
     }
     Text(state.message, style = MaterialTheme.typography.bodyMedium)
     val canReset = state.isRunning || state.phase != TimerPhase.Focus || state.remainingSeconds != state.focusDurationSeconds
