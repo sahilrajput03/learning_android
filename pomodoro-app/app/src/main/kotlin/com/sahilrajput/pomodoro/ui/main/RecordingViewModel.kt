@@ -15,11 +15,14 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 
 data class RecordingEntry(
   val uri: Uri,
@@ -40,6 +43,8 @@ data class RecordingUiState(
   val playbackUri: String? = null,
   val isPlaybackPlaying: Boolean = false,
   val isPlaybackLoading: Boolean = false,
+  val playbackPositionMillis: Int = 0,
+  val playbackDurationMillis: Int = 0,
   val message: String? = null
 )
 
@@ -57,6 +62,7 @@ class RecordingViewModel(application: Application) : AndroidViewModel(applicatio
   private var outputDescriptor: ParcelFileDescriptor? = null
   private var activeRecording: Uri? = null
   private var mediaPlayer: MediaPlayer? = null
+  private var playbackProgressJob: Job? = null
 
   fun setStorageFolder(uri: Uri?) {
     if (uri == null) {
@@ -354,8 +360,10 @@ class RecordingViewModel(application: Application) : AndroidViewModel(applicatio
         currentPlayer.pause()
         _uiState.update { it.copy(isPlaybackPlaying = false) }
       } else {
+        if (currentPlayer.currentPosition >= currentPlayer.duration) currentPlayer.seekTo(0)
         currentPlayer.start()
         _uiState.update { it.copy(isPlaybackPlaying = true) }
+        startPlaybackProgressUpdates()
       }
       return
     }
@@ -368,14 +376,22 @@ class RecordingViewModel(application: Application) : AndroidViewModel(applicatio
       player.setOnPreparedListener { prepared ->
         if (mediaPlayer === prepared) {
           prepared.start()
-          _uiState.update { it.copy(playbackUri = uriString, isPlaybackLoading = false, isPlaybackPlaying = true) }
+          _uiState.update {
+            it.copy(
+              playbackUri = uriString,
+              isPlaybackLoading = false,
+              isPlaybackPlaying = true,
+              playbackPositionMillis = 0,
+              playbackDurationMillis = prepared.duration.coerceAtLeast(0)
+            )
+          }
+          startPlaybackProgressUpdates()
         }
       }
       player.setOnCompletionListener { completed ->
         if (mediaPlayer === completed) {
-          completed.release()
-          mediaPlayer = null
-          _uiState.update { it.copy(playbackUri = null, isPlaybackLoading = false, isPlaybackPlaying = false) }
+          playbackProgressJob?.cancel()
+          _uiState.update { it.copy(isPlaybackLoading = false, isPlaybackPlaying = false, playbackPositionMillis = it.playbackDurationMillis) }
         }
       }
       player.setOnErrorListener { failed, _, _ ->
@@ -394,7 +410,58 @@ class RecordingViewModel(application: Application) : AndroidViewModel(applicatio
     }
   }
 
+  fun stopPlaybackFromControls() {
+    val player = mediaPlayer ?: return
+    try {
+      player.pause()
+      player.seekTo(0)
+      _uiState.update { it.copy(isPlaybackPlaying = false, playbackPositionMillis = 0) }
+    } catch (_: IllegalStateException) {
+      stopPlayback()
+    }
+  }
+
+  fun restartPlayback() {
+    val player = mediaPlayer ?: return
+    try {
+      player.seekTo(0)
+      player.start()
+      _uiState.update { it.copy(isPlaybackPlaying = true, playbackPositionMillis = 0) }
+      startPlaybackProgressUpdates()
+    } catch (_: IllegalStateException) {
+      stopPlayback()
+    }
+  }
+
+  fun seekPlaybackTo(positionMillis: Int) {
+    val player = mediaPlayer ?: return
+    try {
+      val position = positionMillis.coerceIn(0, player.duration.coerceAtLeast(0))
+      player.seekTo(position)
+      _uiState.update { it.copy(playbackPositionMillis = position) }
+    } catch (_: IllegalStateException) {
+      // Ignore seeks while the selected audio is preparing or has been released.
+    }
+  }
+
+  private fun startPlaybackProgressUpdates() {
+    playbackProgressJob?.cancel()
+    playbackProgressJob = viewModelScope.launch {
+      while (isActive) {
+        val player = mediaPlayer ?: break
+        try {
+          _uiState.update { it.copy(playbackPositionMillis = player.currentPosition.coerceAtLeast(0)) }
+        } catch (_: IllegalStateException) {
+          break
+        }
+        delay(250)
+      }
+    }
+  }
+
   private fun stopPlayback() {
+    playbackProgressJob?.cancel()
+    playbackProgressJob = null
     try {
       mediaPlayer?.stop()
     } catch (_: IllegalStateException) {
@@ -402,7 +469,15 @@ class RecordingViewModel(application: Application) : AndroidViewModel(applicatio
     }
     mediaPlayer?.release()
     mediaPlayer = null
-    _uiState.update { it.copy(playbackUri = null, isPlaybackLoading = false, isPlaybackPlaying = false) }
+    _uiState.update {
+      it.copy(
+        playbackUri = null,
+        isPlaybackLoading = false,
+        isPlaybackPlaying = false,
+        playbackPositionMillis = 0,
+        playbackDurationMillis = 0
+      )
+    }
   }
 
   private fun copyThenDelete(source: DocumentFile, destinationFolder: DocumentFile): Boolean {

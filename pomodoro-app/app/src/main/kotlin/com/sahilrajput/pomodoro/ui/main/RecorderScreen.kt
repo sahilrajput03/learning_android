@@ -29,6 +29,7 @@ import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -198,7 +199,13 @@ fun RecorderScreen(
                 onSelect = { viewModel.toggleSelected(entry.uri) },
                 isPlaying = state.playbackUri == entry.uri.toString() && state.isPlaybackPlaying,
                 isLoading = state.playbackUri == entry.uri.toString() && state.isPlaybackLoading,
+                isActivePlayback = state.playbackUri == entry.uri.toString(),
+                playbackPositionMillis = state.playbackPositionMillis,
+                playbackDurationMillis = state.playbackDurationMillis,
                 onPlayPause = { viewModel.togglePlayback(entry.uri) },
+                onPlaybackSeek = viewModel::seekPlaybackTo,
+                onPlaybackStop = viewModel::stopPlaybackFromControls,
+                onPlaybackRestart = viewModel::restartPlayback,
                 onRename = {
                   val name = entry.name.substringBeforeLast('.', entry.name)
                   renameName = TextFieldValue(name, selection = TextRange(name.length))
@@ -467,8 +474,14 @@ private fun RecordingFileRow(
   enabled: Boolean,
   isPlaying: Boolean,
   isLoading: Boolean,
+  isActivePlayback: Boolean,
+  playbackPositionMillis: Int,
+  playbackDurationMillis: Int,
   onSelect: () -> Unit,
   onPlayPause: () -> Unit,
+  onPlaybackSeek: (Int) -> Unit,
+  onPlaybackStop: () -> Unit,
+  onPlaybackRestart: () -> Unit,
   onRename: () -> Unit,
   onMove: () -> Unit,
   onDelete: () -> Unit
@@ -488,13 +501,15 @@ private fun RecordingFileRow(
         )
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
           Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(
-              onClick = onPlayPause,
-              enabled = enabled && !isLoading,
-              modifier = Modifier.height(32.dp),
-              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-            ) {
-              Text(if (isLoading) "Loading…" else if (isPlaying) "Pause" else "Play")
+            if (!isActivePlayback) {
+              TextButton(
+                onClick = onPlayPause,
+                enabled = enabled && !isLoading,
+                modifier = Modifier.height(32.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+              ) {
+                Text(if (isLoading) "Loading…" else if (isPlaying) "Pause" else "Play")
+              }
             }
             TextButton(
               onClick = onRename,
@@ -516,7 +531,53 @@ private fun RecordingFileRow(
             ) { Text("Delete") }
           }
         }
+        if (isActivePlayback) {
+          Column(modifier = Modifier.fillMaxWidth().padding(end = 8.dp)) {
+            Slider(
+              value = playbackPositionMillis.coerceIn(0, playbackDurationMillis.coerceAtLeast(0)).toFloat(),
+              onValueChange = { onPlaybackSeek(it.toInt()) },
+              valueRange = 0f..playbackDurationMillis.coerceAtLeast(1).toFloat(),
+              enabled = !isLoading && playbackDurationMillis > 0
+            )
+            Text(
+              "${formatPlaybackTime(playbackPositionMillis)} / ${formatPlaybackTime(playbackDurationMillis)}",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                  TextButton(
+                    onClick = onPlaybackRestart,
+                    enabled = !isLoading,
+                    modifier = Modifier.height(32.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                  ) { Text("Restart") }
+                  TextButton(
+                    onClick = onPlayPause,
+                    enabled = enabled && !isLoading,
+                    modifier = Modifier.height(32.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                  ) { Text(if (isLoading) "Loading…" else if (isPlaying) "Pause" else "Play") }
+                  TextButton(
+                    onClick = onPlaybackStop,
+                    enabled = !isLoading && (isPlaying || playbackPositionMillis > 0),
+                    modifier = Modifier.height(32.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                  ) { Text("Stop") }
+              }
+            }
+          }
+        }
       }
     }
   }
+}
+
+private fun formatPlaybackTime(milliseconds: Int): String {
+  val totalSeconds = milliseconds.coerceAtLeast(0) / 1000
+  return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
 }
