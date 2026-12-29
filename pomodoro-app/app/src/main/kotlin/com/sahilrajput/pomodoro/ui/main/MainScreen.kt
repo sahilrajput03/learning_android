@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,34 +49,46 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sahilrajput.pomodoro.MainActivity
 import com.sahilrajput.pomodoro.R
@@ -89,6 +102,14 @@ fun MainScreen(
   val recordingViewModel: RecordingViewModel = viewModel()
   val state by viewModel.uiState.collectAsStateWithLifecycle()
   val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner, viewModel) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) viewModel.syncMusicVolumeFromDevice()
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
   var musicFolderTarget by rememberSaveable { mutableStateOf(TimerPhase.Focus.name) }
   val notificationPermissionLauncher = rememberLauncherForActivityResult(
     ActivityResultContracts.RequestPermission()
@@ -150,9 +171,12 @@ fun MainScreen(
     },
     onStartNextPhase = viewModel::startNextPhaseNow,
     onSetGradientSpeed = viewModel::setGradientAnimationSpeed,
+    onSetMusicVolume = viewModel::setMusicVolume,
+    onLongBreakIntervalChanged = viewModel::setLongBreakEvery,
     onStopAlert = viewModel::stopAlert,
     onReset = viewModel::reset,
     onSelectDuration = viewModel::selectFocusDuration,
+    onSelectCustomDuration = viewModel::selectCustomFocusDuration,
     onSelectGradient = viewModel::setGradientStyle,
     onAutoStartChanged = viewModel::setAutoStart,
     onShortBreakMinutesChanged = viewModel::setShortBreakMinutes,
@@ -198,9 +222,12 @@ private fun MainScreenContent(
   onStartPause: () -> Unit,
   onStartNextPhase: () -> Unit,
   onSetGradientSpeed: (Float) -> Unit,
+  onSetMusicVolume: (Float) -> Unit,
+  onLongBreakIntervalChanged: (Int) -> Unit,
   onStopAlert: () -> Unit,
   onReset: () -> Unit,
   onSelectDuration: (Int) -> Unit,
+  onSelectCustomDuration: (Int) -> Unit,
   onSelectGradient: (Int) -> Unit,
   onAutoStartChanged: (Boolean) -> Unit,
   onShortBreakMinutesChanged: (Int) -> Unit,
@@ -349,6 +376,7 @@ private fun MainScreenContent(
           state = state,
           onSelectGradient = onSelectGradient,
           onSetGradientSpeed = onSetGradientSpeed,
+          onLongBreakIntervalChanged = onLongBreakIntervalChanged,
           onAutoStartChanged = onAutoStartChanged,
           onShortBreakMinutesChanged = onShortBreakMinutesChanged,
           onAlertSoundEnabledChanged = onAlertSoundEnabledChanged,
@@ -383,6 +411,8 @@ private fun MainScreenContent(
         onStopAlert = onStopAlert,
         onReset = onReset,
         onSelectDuration = onSelectDuration,
+        onSelectCustomDuration = onSelectCustomDuration,
+        onSetMusicVolume = onSetMusicVolume,
         onChooseMusicFolder = onChooseMusicFolder,
         onPlayPauseMusic = onPlayPauseMusic,
         onNextMusicTrack = onNextMusicTrack,
@@ -449,6 +479,8 @@ private fun TimerContent(
   onStopAlert: () -> Unit,
   onReset: () -> Unit,
   onSelectDuration: (Int) -> Unit,
+  onSelectCustomDuration: (Int) -> Unit,
+  onSetMusicVolume: (Float) -> Unit,
   onChooseMusicFolder: (TimerPhase) -> Unit,
   onPlayPauseMusic: (TimerPhase) -> Unit,
   onNextMusicTrack: (TimerPhase) -> Unit,
@@ -456,6 +488,8 @@ private fun TimerContent(
   onToggleShuffle: () -> Unit,
   modifier: Modifier = Modifier
 ) {
+  var showCustomDurationDialog by rememberSaveable { mutableStateOf(false) }
+  var customDurationInput by rememberSaveable { mutableStateOf("") }
   if (isFocusView) {
     Box(
       modifier = modifier.fillMaxSize()
@@ -495,7 +529,20 @@ private fun TimerContent(
         style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline)
       )
     }
-    Text(state.phase.label.uppercase(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+      Text("Music", style = MaterialTheme.typography.labelMedium)
+      Slider(
+        value = state.musicVolume,
+        onValueChange = onSetMusicVolume,
+        valueRange = 0f..1f,
+        modifier = Modifier.weight(1f)
+      )
+      Text("${(state.musicVolume * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+    }
     Box(
       modifier = Modifier
         .size(250.dp)
@@ -546,36 +593,75 @@ private fun TimerContent(
       onToggleShuffle = onToggleShuffle
     )
 
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-      Text("Focus length", style = MaterialTheme.typography.titleSmall)
-      Spacer(Modifier.height(8.dp))
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val presets = listOf("45 min" to 45, "25 min" to 25, "1 min" to 1)
-        val visiblePresets = if (state.isRunning) {
-          presets.filter { (_, minutes) -> minutes * 60 == state.focusDurationSeconds }
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+      Text("Focus length", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+      listOf("45m" to 45, "25m" to 25, "1m" to 1).forEach { (label, minutes) ->
+        val isSelected = state.focusDurationSeconds == minutes * 60
+        val buttonModifier = Modifier.height(36.dp)
+        if (isSelected) {
+          Button(
+            onClick = { onSelectDuration(minutes) },
+            enabled = state.phase == TimerPhase.Focus && !state.isRunning,
+            modifier = buttonModifier,
+            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp)
+          ) { Text(label, maxLines = 1) }
         } else {
-          presets
+          OutlinedButton(
+            onClick = { onSelectDuration(minutes) },
+            enabled = state.phase == TimerPhase.Focus && !state.isRunning,
+            modifier = buttonModifier,
+            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp)
+          ) { Text(label, maxLines = 1) }
         }
-        visiblePresets
-          .chunked(3)
-          .forEach { rowPresets ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              rowPresets.forEach { (label, minutes) ->
-                val presetSeconds = minutes * 60
-                if (state.focusDurationSeconds == presetSeconds) {
-                  Button(onClick = { onSelectDuration(minutes) }, enabled = state.phase == TimerPhase.Focus && !state.isRunning) { Text(label) }
-                } else {
-                  OutlinedButton(onClick = { onSelectDuration(minutes) }, enabled = state.phase == TimerPhase.Focus && !state.isRunning) { Text(label) }
-                }
-              }
-            }
-          }
       }
+      OutlinedButton(
+        onClick = { customDurationInput = ""; showCustomDurationDialog = true },
+        enabled = state.phase == TimerPhase.Focus && !state.isRunning,
+        modifier = Modifier.height(36.dp),
+        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp)
+      ) { Text("Custom", maxLines = 1) }
     }
 
     Spacer(Modifier.height(4.dp))
     Text("${state.completedFocusSessions} focus sessions today", style = MaterialTheme.typography.titleMedium)
-    Text("A long break follows every 4 focus sessions", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+  }
+  if (showCustomDurationDialog) {
+    AlertDialog(
+      onDismissRequest = { showCustomDurationDialog = false },
+      title = { Text("Custom focus length") },
+      text = {
+        val focusRequester = remember { FocusRequester() }
+        val keyboardController = LocalSoftwareKeyboardController.current
+        LaunchedEffect(Unit) {
+          focusRequester.requestFocus()
+          keyboardController?.show()
+        }
+        OutlinedTextField(
+          value = customDurationInput,
+          onValueChange = { value -> customDurationInput = value.filter(Char::isDigit).take(3) },
+          label = { Text("Minutes (1–180)") },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          singleLine = true,
+          modifier = Modifier.focusRequester(focusRequester)
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            customDurationInput.toIntOrNull()?.let(onSelectCustomDuration)
+            showCustomDurationDialog = false
+          },
+          enabled = customDurationInput.toIntOrNull() in 1..180
+        ) { Text("Set") }
+      },
+      dismissButton = {
+        TextButton(onClick = { showCustomDurationDialog = false }) { Text("Cancel") }
+      }
+    )
   }
 }
 
@@ -665,6 +751,7 @@ private fun SettingsContent(
   state: TimerUiState,
   onSelectGradient: (Int) -> Unit,
   onSetGradientSpeed: (Float) -> Unit,
+  onLongBreakIntervalChanged: (Int) -> Unit,
   onAutoStartChanged: (Boolean) -> Unit,
   onShortBreakMinutesChanged: (Int) -> Unit,
   onAlertSoundEnabledChanged: (Boolean) -> Unit,
@@ -722,6 +809,25 @@ private fun SettingsContent(
       checked = state.autoStartNext,
       onCheckedChange = onAutoStartChanged
     )
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceVariant) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+      ) {
+        Text("Long break frequency", style = MaterialTheme.typography.titleSmall)
+        Text(
+          "A long break follows every ${state.longBreakEvery} focus sessions.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Slider(
+          value = state.longBreakEvery.toFloat(),
+          onValueChange = { onLongBreakIntervalChanged(it.toInt()) },
+          valueRange = 1f..12f,
+          steps = 10
+        )
+      }
+    }
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceVariant) {
       Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
@@ -877,7 +983,7 @@ private fun MainScreenPreview() {
   PomodoroAppTheme {
     MainScreenContent(
       state = TimerUiState(),
-      onStartPause = {}, onStartNextPhase = {}, onSetGradientSpeed = {}, onStopAlert = {}, onReset = {}, onSelectDuration = {}, onSelectGradient = {},
+      onStartPause = {}, onStartNextPhase = {}, onSetGradientSpeed = {}, onSetMusicVolume = {}, onLongBreakIntervalChanged = {}, onStopAlert = {}, onReset = {}, onSelectDuration = {}, onSelectCustomDuration = {}, onSelectGradient = {},
       onAutoStartChanged = {}, onShortBreakMinutesChanged = {}, onAlertSoundEnabledChanged = {},
       onChooseAudio = {}, onUseDefaultAudio = {}, onTestAlertSound = {}, onResetSessionData = {}, onChooseMusicFolder = {},
       onPlayPauseMusic = {}, onNextMusicTrack = {}, onPreviousMusicTrack = {}, onToggleShuffle = {},

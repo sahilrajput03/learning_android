@@ -1,6 +1,11 @@
 package com.sahilrajput.pomodoro.ui.main
 
 import android.app.Application
+import android.database.ContentObserver
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.content.Context
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
@@ -11,6 +16,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.ArrayDeque
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -33,6 +39,8 @@ data class TimerUiState(
   val remainingSeconds: Int = 45 * 60,
   val focusDurationSeconds: Int = 45 * 60,
   val shortBreakMinutes: Int = 5,
+  val longBreakEvery: Int = 4,
+  val musicVolume: Float = 1f,
   val completedFocusSessions: Int = 0,
   val autoStartNext: Boolean = false,
   val gradientStyleIndex: Int = 0,
@@ -65,13 +73,20 @@ data class TimerUiState(
 
 class MainScreenViewModel(application: Application) : AndroidViewModel(application) {
   private val preferences = application.getSharedPreferences("pomodoro_settings", Application.MODE_PRIVATE)
+  private val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+  private val initialMusicVolume = readDeviceMusicVolume()
+  private val savedFocusDuration = preferences.getInt("focus_duration_seconds", 45 * 60).coerceIn(60, 180 * 60)
   private val savedAlertSound = preferences.getString("alert_sound_uri", null)
   private val savedMusicFolder = preferences.getString("music_folder_uri", null)
   private val savedFocusMusicFolder = preferences.getString("focus_music_folder_uri", null)
   private val _uiState = MutableStateFlow(
     TimerUiState(
+      focusDurationSeconds = savedFocusDuration,
+      remainingSeconds = savedFocusDuration,
       autoStartNext = preferences.getBoolean("auto_start_next", false),
       shortBreakMinutes = preferences.getInt("short_break_minutes", 5).coerceIn(1, 30),
+      longBreakEvery = preferences.getInt("long_break_every", 4).coerceIn(1, 12),
+      musicVolume = initialMusicVolume,
       gradientStyleIndex = preferences.getInt("gradient_style_index", 0).coerceIn(0, 2),
       gradientAnimationSpeed = preferences.getFloat("gradient_animation_speed", 1f).coerceIn(0.5f, 3f),
       alertSoundEnabled = preferences.getBoolean("alert_sound_enabled", true),
@@ -120,11 +135,22 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     },
     onTrackCompleted = { advanceFocusMusicTrack(autoplay = true) }
   )
+  private val musicVolumeObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+    override fun onChange(selfChange: Boolean) {
+      syncMusicVolumeFromDevice()
+    }
+  }
   private var timerJob: Job? = null
   private var sessionNumber = 0
   private var countDate = todayKey()
 
   init {
+    getApplication<Application>().contentResolver.registerContentObserver(
+      Settings.System.getUriFor("volume_music"),
+      false,
+      musicVolumeObserver
+    )
+    syncMusicVolumeFromDevice()
     savedMusicFolder?.let { loadMusicFolder(it, focus = false) }
     savedFocusMusicFolder?.let { loadMusicFolder(it, focus = true) }
   }
@@ -191,10 +217,27 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     if (minutes !in listOf(1, 25, 45)) return
     val durationSeconds = minutes * 60
     if (_uiState.value.phase != TimerPhase.Focus) return
+    preferences.edit().putInt("focus_duration_seconds", durationSeconds).apply()
     timerJob?.cancel()
     timerJob = null
     _uiState.update {
       it.copy(focusDurationSeconds = durationSeconds, remainingSeconds = durationSeconds, isRunning = false, message = "Ready when you are")
+    }
+  }
+
+  fun selectCustomFocusDuration(minutes: Int) {
+    if (minutes !in 1..180) return
+    val durationSeconds = minutes * 60
+    if (_uiState.value.phase != TimerPhase.Focus || _uiState.value.isRunning) return
+    preferences.edit().putInt("focus_duration_seconds", durationSeconds).apply()
+    timerJob?.cancel()
+    timerJob = null
+    _uiState.update {
+      it.copy(
+        focusDurationSeconds = durationSeconds,
+        remainingSeconds = durationSeconds,
+        message = "Ready when you are"
+      )
     }
   }
 
@@ -214,6 +257,12 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     }
   }
 
+  fun setLongBreakEvery(sessions: Int) {
+    if (sessions !in 1..12) return
+    preferences.edit().putInt("long_break_every", sessions).apply()
+    _uiState.update { it.copy(longBreakEvery = sessions) }
+  }
+
   fun setGradientStyle(index: Int) {
     if (index !in 0..2) return
     preferences.edit().putInt("gradient_style_index", index).apply()
@@ -224,6 +273,31 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     val clampedSpeed = speed.coerceIn(0.5f, 3f)
     preferences.edit().putFloat("gradient_animation_speed", clampedSpeed).apply()
     _uiState.update { it.copy(gradientAnimationSpeed = clampedSpeed) }
+  }
+
+  fun setMusicVolume(volume: Float) {
+    val clampedVolume = volume.coerceIn(0f, 1f)
+    val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+    if (maxVolume <= 0) return
+    audioManager.setStreamVolume(
+      AudioManager.STREAM_MUSIC,
+      (clampedVolume * maxVolume).roundToInt().coerceIn(0, maxVolume),
+      0
+    )
+    syncMusicVolumeFromDevice()
+  }
+
+  fun syncMusicVolumeFromDevice() {
+    val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+    val volume = if (maxVolume <= 0) 0f else
+      (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume).coerceIn(0f, 1f)
+    _uiState.update { if (it.musicVolume == volume) it else it.copy(musicVolume = volume) }
+  }
+
+  private fun readDeviceMusicVolume(): Float {
+    val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+    return if (maxVolume <= 0) 0f else
+      (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume).coerceIn(0f, 1f)
   }
 
   fun setAlertSoundEnabled(enabled: Boolean) {
@@ -343,7 +417,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
       val priorCount = resetDailyCountIfNeeded()
       sessionNumber += 1
       completed = priorCount + 1
-      nextPhase = if (sessionNumber % 4 == 0) TimerPhase.LongBreak else TimerPhase.ShortBreak
+      nextPhase = if (sessionNumber % current.longBreakEvery == 0) TimerPhase.LongBreak else TimerPhase.ShortBreak
       nextMessage = "Focus session complete. Time for a ${nextPhase.label.lowercase(Locale.getDefault())}."
     } else {
       completed = current.completedFocusSessions
@@ -549,6 +623,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
 
   override fun onCleared() {
     isViewModelCleared = true
+    getApplication<Application>().contentResolver.unregisterContentObserver(musicVolumeObserver)
     breakMusicPending = false
     focusMusicPending = false
     timerJob?.cancel()

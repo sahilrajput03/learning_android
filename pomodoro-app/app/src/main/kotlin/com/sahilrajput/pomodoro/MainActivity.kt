@@ -1,6 +1,7 @@
 package com.sahilrajput.pomodoro
 
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -17,6 +18,11 @@ import com.sahilrajput.pomodoro.ui.theme.PomodoroAppTheme
 class MainActivity : ComponentActivity() {
   var requestedTab by mutableStateOf<Int?>(null)
     private set
+
+  override fun onResume() {
+    super.onResume()
+    setVolumeControlStream(AudioManager.STREAM_MUSIC)
+  }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
