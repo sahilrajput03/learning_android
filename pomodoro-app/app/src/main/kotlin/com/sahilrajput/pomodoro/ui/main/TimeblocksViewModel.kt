@@ -449,6 +449,7 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun onResume() {
+    refreshRunningCountdowns()
     load()
     val activeTimerIds = TimeblockAlarmSoundService.activeTimerIds(getApplication())
     pendingAlarmTimerIds.addAll(activeTimerIds)
@@ -582,7 +583,15 @@ class TimeblocksViewModel(application: Application) : AndroidViewModel(applicati
       try {
         val data = withContext(Dispatchers.IO) { storageMutex.withLock { storage.load(uri) } }
         hasLoadedStorageData = true
-        _uiState.update { it.copy(folders = data.folders, timers = data.timers, isLoading = false) }
+        // Persisted remainingSeconds is only a snapshot. Recalculate active timers
+        // from their deadline before publishing loaded data so resume never shows
+        // the stale duration until the next ticker tick.
+        val now = System.currentTimeMillis()
+        val currentTimers = data.timers.map { timer ->
+          val endsAt = timer.endsAtMillis ?: return@map timer
+          timer.copy(remainingSeconds = ((endsAt - now + 999) / 1000).toInt().coerceAtLeast(0))
+        }
+        _uiState.update { it.copy(folders = data.folders, timers = currentTimers, isLoading = false) }
         if (restoreAlarms) {
           try {
             val exact = TimeblockAlarms.canScheduleExact(getApplication())
