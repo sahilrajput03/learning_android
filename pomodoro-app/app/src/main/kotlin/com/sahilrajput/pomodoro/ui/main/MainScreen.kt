@@ -45,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
@@ -147,6 +148,8 @@ fun MainScreen(
       }
       viewModel.startPause()
     },
+    onStartNextPhase = viewModel::startNextPhaseNow,
+    onSetGradientSpeed = viewModel::setGradientAnimationSpeed,
     onStopAlert = viewModel::stopAlert,
     onReset = viewModel::reset,
     onSelectDuration = viewModel::selectFocusDuration,
@@ -193,6 +196,8 @@ fun MainScreen(
 private fun MainScreenContent(
   state: TimerUiState,
   onStartPause: () -> Unit,
+  onStartNextPhase: () -> Unit,
+  onSetGradientSpeed: (Float) -> Unit,
   onStopAlert: () -> Unit,
   onReset: () -> Unit,
   onSelectDuration: (Int) -> Unit,
@@ -338,6 +343,8 @@ private fun MainScreenContent(
       if (selectedTab == 0) {
         SettingsContent(
           state = state,
+          onSelectGradient = onSelectGradient,
+          onSetGradientSpeed = onSetGradientSpeed,
           onAutoStartChanged = onAutoStartChanged,
           onShortBreakMinutesChanged = onShortBreakMinutesChanged,
           onAlertSoundEnabledChanged = onAlertSoundEnabledChanged,
@@ -366,10 +373,10 @@ private fun MainScreenContent(
       TimerContent(
         state = state,
         onStartPause = onStartPause,
+        onStartNextPhase = onStartNextPhase,
         onStopAlert = onStopAlert,
         onReset = onReset,
         onSelectDuration = onSelectDuration,
-        onSelectGradient = onSelectGradient,
         onChooseMusicFolder = onChooseMusicFolder,
         onPlayPauseMusic = onPlayPauseMusic,
         onNextMusicTrack = onNextMusicTrack,
@@ -430,10 +437,10 @@ private fun MainScreenContent(
 private fun TimerContent(
   state: TimerUiState,
   onStartPause: () -> Unit,
+  onStartNextPhase: () -> Unit,
   onStopAlert: () -> Unit,
   onReset: () -> Unit,
   onSelectDuration: (Int) -> Unit,
-  onSelectGradient: (Int) -> Unit,
   onChooseMusicFolder: (TimerPhase) -> Unit,
   onPlayPauseMusic: (TimerPhase) -> Unit,
   onNextMusicTrack: (TimerPhase) -> Unit,
@@ -461,13 +468,12 @@ private fun TimerContent(
         style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline)
       )
     }
-    GradientStyleSelector(state.gradientStyleIndex, onSelectGradient)
     Text(state.phase.label.uppercase(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
     Box(
       modifier = Modifier
         .size(250.dp)
         .clip(CircleShape)
-        .background(animatedGradientBrush(state.gradientStyleIndex))
+        .background(animatedGradientBrush(state.gradientStyleIndex, state.gradientAnimationSpeed))
         .clickable(role = Role.Button, onClick = onStartPause)
         .semantics { contentDescription = "Timer ${formatTime(state.remainingSeconds)}. ${if (state.isRunning) "Tap to pause" else "Tap to start"}" },
       contentAlignment = Alignment.Center
@@ -479,8 +485,16 @@ private fun TimerContent(
     }
     Text(state.message, style = MaterialTheme.typography.bodyMedium)
     val canReset = state.isRunning || state.phase != TimerPhase.Focus || state.remainingSeconds != state.focusDurationSeconds
-    if (canReset) {
-      OutlinedButton(onClick = onReset) { Text("Reset") }
+    val canStartNextPhase = state.isRunning
+    if (canReset || canStartNextPhase) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (canReset) OutlinedButton(onClick = onReset) { Text("Reset") }
+        if (canStartNextPhase) {
+          OutlinedButton(onClick = onStartNextPhase) {
+            Text(if (state.phase == TimerPhase.Focus) "Start break" else "Start focusing")
+          }
+        }
+      }
     }
     if (state.isAlertPlaying) {
       Button(onClick = onStopAlert) { Text("Stop ringing") }
@@ -611,6 +625,8 @@ private fun SessionMusicControls(
 @Composable
 private fun SettingsContent(
   state: TimerUiState,
+  onSelectGradient: (Int) -> Unit,
+  onSetGradientSpeed: (Float) -> Unit,
   onAutoStartChanged: (Boolean) -> Unit,
   onShortBreakMinutesChanged: (Int) -> Unit,
   onAlertSoundEnabledChanged: (Boolean) -> Unit,
@@ -630,6 +646,38 @@ private fun SettingsContent(
     modifier = modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp),
     verticalArrangement = Arrangement.spacedBy(20.dp)
   ) {
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceVariant) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        Text("Timer appearance", style = MaterialTheme.typography.titleSmall)
+        GradientStyleSelector(state.gradientStyleIndex, state.gradientAnimationSpeed, onSelectGradient)
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+          Box(
+            modifier = Modifier.size(92.dp).clip(CircleShape)
+              .background(animatedGradientBrush(state.gradientStyleIndex, state.gradientAnimationSpeed)),
+            contentAlignment = Alignment.Center
+          ) {
+            Text("Preview", color = Color.White, style = MaterialTheme.typography.labelMedium)
+          }
+          Column(modifier = Modifier.weight(1f)) {
+            Text("Circle animation speed", style = MaterialTheme.typography.labelLarge)
+            Text("${"%.1f".format(state.gradientAnimationSpeed)}x", style = MaterialTheme.typography.bodySmall)
+            Slider(
+              value = state.gradientAnimationSpeed,
+              onValueChange = onSetGradientSpeed,
+              valueRange = 0.5f..3f,
+              steps = 4
+            )
+          }
+        }
+      }
+    }
     PreferenceSwitch(
       title = "Auto-start next session",
       description = "Start the next focus or break automatically",
@@ -719,7 +767,11 @@ private fun SettingsContent(
 }
 
 @Composable
-private fun GradientStyleSelector(selectedStyle: Int, onSelectStyle: (Int) -> Unit) {
+private fun GradientStyleSelector(
+  selectedStyle: Int,
+  animationSpeed: Float,
+  onSelectStyle: (Int) -> Unit
+) {
   val styleNames = listOf("Sunset", "Ocean", "Aurora")
   Row(
     modifier = Modifier.fillMaxWidth(),
@@ -744,7 +796,7 @@ private fun GradientStyleSelector(selectedStyle: Int, onSelectStyle: (Int) -> Un
           modifier = Modifier
             .size(26.dp)
             .clip(CircleShape)
-            .background(animatedGradientBrush(index))
+            .background(animatedGradientBrush(index, animationSpeed))
             .border(
               width = if (selected) 2.dp else 1.dp,
               color = if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.8f),
@@ -758,15 +810,15 @@ private fun GradientStyleSelector(selectedStyle: Int, onSelectStyle: (Int) -> Un
 }
 
 @Composable
-private fun animatedGradientBrush(styleIndex: Int): Brush {
+private fun animatedGradientBrush(styleIndex: Int, animationSpeed: Float): Brush {
   val colors = when (styleIndex) {
     1 -> listOf(Color(0xFF0369A1), Color(0xFF0F766E), Color(0xFF1D4ED8))
-    2 -> listOf(Color(0xFF047857), Color(0xFF0891B2), Color(0xFF4338CA))
+    2 -> listOf(Color(0xFF22C55E), Color(0xFF7C3AED), Color(0xFFEC4899))
     else -> listOf(Color(0xFFBE123C), Color(0xFF9D174D), Color(0xFF7E22CE))
   }
   val transition = rememberInfiniteTransition(label = "timer-gradient-$styleIndex")
   val animation = infiniteRepeatable<Color>(
-    animation = tween(durationMillis = 2800, easing = LinearEasing),
+    animation = tween(durationMillis = (2800f / animationSpeed).toInt().coerceAtLeast(1), easing = LinearEasing),
     repeatMode = RepeatMode.Reverse
   )
   val first by transition.animateColor(colors[0], colors[1], animation, label = "gradient-first")
@@ -787,7 +839,7 @@ private fun MainScreenPreview() {
   PomodoroAppTheme {
     MainScreenContent(
       state = TimerUiState(),
-      onStartPause = {}, onStopAlert = {}, onReset = {}, onSelectDuration = {}, onSelectGradient = {},
+      onStartPause = {}, onStartNextPhase = {}, onSetGradientSpeed = {}, onStopAlert = {}, onReset = {}, onSelectDuration = {}, onSelectGradient = {},
       onAutoStartChanged = {}, onShortBreakMinutesChanged = {}, onAlertSoundEnabledChanged = {},
       onChooseAudio = {}, onUseDefaultAudio = {}, onTestAlertSound = {}, onResetSessionData = {}, onChooseMusicFolder = {},
       onPlayPauseMusic = {}, onNextMusicTrack = {}, onPreviousMusicTrack = {}, onToggleShuffle = {},

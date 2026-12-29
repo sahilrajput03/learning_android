@@ -36,6 +36,7 @@ data class TimerUiState(
   val completedFocusSessions: Int = 0,
   val autoStartNext: Boolean = false,
   val gradientStyleIndex: Int = 0,
+  val gradientAnimationSpeed: Float = 1f,
   val alertSoundEnabled: Boolean = true,
   val alertSoundUri: String? = null,
   val alertSoundName: String = "run_completed.mp3",
@@ -72,6 +73,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
       autoStartNext = preferences.getBoolean("auto_start_next", false),
       shortBreakMinutes = preferences.getInt("short_break_minutes", 5).coerceIn(1, 30),
       gradientStyleIndex = preferences.getInt("gradient_style_index", 0).coerceIn(0, 2),
+      gradientAnimationSpeed = preferences.getFloat("gradient_animation_speed", 1f).coerceIn(0.5f, 3f),
       alertSoundEnabled = preferences.getBoolean("alert_sound_enabled", true),
       shuffleEnabled = preferences.getBoolean("music_shuffle_enabled", true),
       alertSoundUri = savedAlertSound,
@@ -129,6 +131,12 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
 
   fun startPause() {
     if (_uiState.value.isRunning) pause() else start()
+  }
+
+  fun startNextPhaseNow() {
+    val state = _uiState.value
+    if (!state.isRunning) return
+    finishPhase(startNextImmediately = true)
   }
 
   fun start() {
@@ -210,6 +218,12 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     if (index !in 0..2) return
     preferences.edit().putInt("gradient_style_index", index).apply()
     _uiState.update { it.copy(gradientStyleIndex = index) }
+  }
+
+  fun setGradientAnimationSpeed(speed: Float) {
+    val clampedSpeed = speed.coerceIn(0.5f, 3f)
+    preferences.edit().putFloat("gradient_animation_speed", clampedSpeed).apply()
+    _uiState.update { it.copy(gradientAnimationSpeed = clampedSpeed) }
   }
 
   fun setAlertSoundEnabled(enabled: Boolean) {
@@ -320,7 +334,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     else alerts.playChime(_uiState.value.alertSoundUri?.let(Uri::parse))
   }
 
-  private fun finishPhase() {
+  private fun finishPhase(startNextImmediately: Boolean = false) {
     val current = _uiState.value
     val nextPhase: TimerPhase
     val completed: Int
@@ -339,7 +353,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     alertForCompletion(current)
     timerJob?.cancel()
     timerJob = null
-    val autoStart = current.autoStartNext
+    val autoStart = startNextImmediately || current.autoStartNext
     _uiState.value = current.copy(
       phase = nextPhase,
       remainingSeconds = durationFor(nextPhase, current.focusDurationSeconds, current.shortBreakMinutes),
