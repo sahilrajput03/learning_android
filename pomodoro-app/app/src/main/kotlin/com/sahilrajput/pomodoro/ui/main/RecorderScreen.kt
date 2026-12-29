@@ -3,6 +3,8 @@ package com.sahilrajput.pomodoro.ui.main
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.Arrangement
@@ -202,8 +204,10 @@ fun RecorderScreen(
                 isActivePlayback = state.playbackUri == entry.uri.toString(),
                 playbackPositionMillis = state.playbackPositionMillis,
                 playbackDurationMillis = state.playbackDurationMillis,
+                playbackSpeed = state.playbackSpeed,
                 onPlayPause = { viewModel.togglePlayback(entry.uri) },
                 onPlaybackSeek = viewModel::seekPlaybackTo,
+                onPlaybackSpeedChange = viewModel::setPlaybackSpeed,
                 onPlaybackStop = viewModel::stopPlaybackFromControls,
                 onPlaybackRestart = viewModel::restartPlayback,
                 onRename = {
@@ -477,9 +481,11 @@ private fun RecordingFileRow(
   isActivePlayback: Boolean,
   playbackPositionMillis: Int,
   playbackDurationMillis: Int,
+  playbackSpeed: Float,
   onSelect: () -> Unit,
   onPlayPause: () -> Unit,
   onPlaybackSeek: (Int) -> Unit,
+  onPlaybackSpeedChange: (Float) -> Unit,
   onPlaybackStop: () -> Unit,
   onPlaybackRestart: () -> Unit,
   onRename: () -> Unit,
@@ -544,6 +550,37 @@ private fun RecordingFileRow(
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Row(
+              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+              Text("Speed", style = MaterialTheme.typography.labelSmall)
+              listOf(
+                0.5f to "0.5x",
+                0.75f to "0.75x",
+                1f to "1x",
+                1.25f to "1.25x",
+                1.5f to "1.5x",
+                2f to "2x",
+                3f to "3x",
+                5f to "5x"
+              ).forEach { (speed, label) ->
+                val isSelected = playbackSpeed == speed
+                TextButton(
+                  onClick = { onPlaybackSpeedChange(speed) },
+                  enabled = !isLoading,
+                  modifier = Modifier.height(32.dp),
+                  contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
+                ) {
+                  Text(
+                    label,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                  )
+                }
+              }
+            }
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
               Row(
                 modifier = Modifier.fillMaxWidth(),

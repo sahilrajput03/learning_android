@@ -45,6 +45,7 @@ data class RecordingUiState(
   val isPlaybackLoading: Boolean = false,
   val playbackPositionMillis: Int = 0,
   val playbackDurationMillis: Int = 0,
+  val playbackSpeed: Float = 1f,
   val message: String? = null
 )
 
@@ -382,8 +383,14 @@ class RecordingViewModel(application: Application) : AndroidViewModel(applicatio
               isPlaybackLoading = false,
               isPlaybackPlaying = true,
               playbackPositionMillis = 0,
-              playbackDurationMillis = prepared.duration.coerceAtLeast(0)
+              playbackDurationMillis = prepared.duration.coerceAtLeast(0),
+              playbackSpeed = it.playbackSpeed
             )
+          }
+          try {
+            prepared.playbackParams = prepared.playbackParams.setSpeed(_uiState.value.playbackSpeed)
+          } catch (_: IllegalStateException) {
+            // The prepared player may have been released by a newer playback request.
           }
           startPlaybackProgressUpdates()
         }
@@ -444,6 +451,17 @@ class RecordingViewModel(application: Application) : AndroidViewModel(applicatio
     }
   }
 
+  fun setPlaybackSpeed(speed: Float) {
+    val clampedSpeed = speed.coerceIn(0.5f, 10f)
+    val player = mediaPlayer ?: return
+    try {
+      player.playbackParams = player.playbackParams.setSpeed(clampedSpeed)
+      _uiState.update { it.copy(playbackSpeed = clampedSpeed) }
+    } catch (_: IllegalStateException) {
+      // Ignore speed changes while the selected audio is preparing or released.
+    }
+  }
+
   private fun startPlaybackProgressUpdates() {
     playbackProgressJob?.cancel()
     playbackProgressJob = viewModelScope.launch {
@@ -475,7 +493,8 @@ class RecordingViewModel(application: Application) : AndroidViewModel(applicatio
         isPlaybackLoading = false,
         isPlaybackPlaying = false,
         playbackPositionMillis = 0,
-        playbackDurationMillis = 0
+        playbackDurationMillis = 0,
+        playbackSpeed = 1f
       )
     }
   }
