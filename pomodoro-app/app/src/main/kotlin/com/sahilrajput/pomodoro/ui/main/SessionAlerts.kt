@@ -28,9 +28,21 @@ internal class SessionAlerts(
   private val handler = Handler(Looper.getMainLooper())
   private var toneStopper: Runnable? = null
   private var mediaPlayer: MediaPlayer? = null
+  private var loopDelayMillis = 0L
+  private var shouldLoop = false
+  private var nextLoop: Runnable? = null
+
+  fun setLoopDelaySeconds(seconds: Int) {
+    loopDelayMillis = seconds.coerceIn(0, 10) * 1000L
+  }
 
   fun playChime(soundUri: Uri?) {
     stop()
+    shouldLoop = true
+    startChime(soundUri)
+  }
+
+  private fun startChime(soundUri: Uri?) {
     val isDefaultSound = soundUri == null
     val playbackUri = soundUri ?: Uri.parse("android.resource://${context.packageName}/${R.raw.run_completed}")
     try {
@@ -42,7 +54,6 @@ internal class SessionAlerts(
           .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
           .build()
       )
-      player.isLooping = true
       player.setDataSource(context, playbackUri)
       player.setOnPreparedListener {
         it.start()
@@ -51,19 +62,19 @@ internal class SessionAlerts(
       player.setOnCompletionListener {
         if (mediaPlayer === it) mediaPlayer = null
         it.release()
-        onPlaybackChanged(false)
+        scheduleNextLoop(soundUri)
       }
       player.setOnErrorListener { failedPlayer, _, _ ->
         if (mediaPlayer === failedPlayer) mediaPlayer = null
         failedPlayer.release()
-        if (isDefaultSound) playDefaultTone() else playChime(null)
+        if (isDefaultSound) playDefaultTone() else startChime(null)
         true
       }
       player.prepareAsync()
     } catch (error: Exception) {
       mediaPlayer?.release()
       mediaPlayer = null
-      if (isDefaultSound) playDefaultTone() else playChime(null)
+      if (isDefaultSound) playDefaultTone() else startChime(null)
     }
   }
 
@@ -73,7 +84,7 @@ internal class SessionAlerts(
     val stopper = Runnable {
       toneGenerator.stopTone()
       toneStopper = null
-      onPlaybackChanged(false)
+      scheduleNextLoop(null)
     }
     toneStopper = stopper
     handler.postDelayed(stopper, DEFAULT_TONE_DURATION_MS.toLong())
@@ -134,12 +145,28 @@ internal class SessionAlerts(
   }
 
   fun stop() {
+    shouldLoop = false
+    nextLoop?.let(handler::removeCallbacks)
+    nextLoop = null
     toneStopper?.let(handler::removeCallbacks)
     toneStopper = null
     toneGenerator.stopTone()
     mediaPlayer?.release()
     mediaPlayer = null
     onPlaybackChanged(false)
+  }
+
+  private fun scheduleNextLoop(soundUri: Uri?) {
+    if (!shouldLoop) {
+      onPlaybackChanged(false)
+      return
+    }
+    val restart = Runnable {
+      nextLoop = null
+      if (shouldLoop) startChime(soundUri)
+    }
+    nextLoop = restart
+    handler.postDelayed(restart, loopDelayMillis)
   }
 
   private companion object {

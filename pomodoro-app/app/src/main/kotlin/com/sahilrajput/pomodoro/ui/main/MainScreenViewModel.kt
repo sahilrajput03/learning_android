@@ -46,6 +46,7 @@ data class TimerUiState(
   val gradientStyleIndex: Int = 0,
   val gradientAnimationSpeed: Float = 1f,
   val alertSoundEnabled: Boolean = true,
+  val alertLoopDelaySeconds: Int = 0,
   val alertSoundUri: String? = null,
   val alertSoundName: String = "run_completed.mp3",
   val isAlertPlaying: Boolean = false,
@@ -90,6 +91,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
       gradientStyleIndex = preferences.getInt("gradient_style_index", 0).coerceIn(0, 2),
       gradientAnimationSpeed = preferences.getFloat("gradient_animation_speed", 1f).coerceIn(0.5f, 3f),
       alertSoundEnabled = preferences.getBoolean("alert_sound_enabled", true),
+      alertLoopDelaySeconds = preferences.getInt("alert_loop_delay_seconds", 0).coerceIn(0, 10),
       shuffleEnabled = preferences.getBoolean("music_shuffle_enabled", true),
       alertSoundUri = savedAlertSound,
       alertSoundName = savedAlertSound?.let { displayName(application, Uri.parse(it)) } ?: "run_completed.mp3",
@@ -145,6 +147,7 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
   private var countDate = todayKey()
 
   init {
+    alerts.setLoopDelaySeconds(_uiState.value.alertLoopDelaySeconds)
     getApplication<Application>().contentResolver.registerContentObserver(
       Settings.System.getUriFor("volume_music"),
       false,
@@ -304,6 +307,13 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     preferences.edit().putBoolean("alert_sound_enabled", enabled).apply()
     _uiState.update { it.copy(alertSoundEnabled = enabled) }
     if (!enabled) alerts.stop()
+  }
+
+  fun setAlertLoopDelaySeconds(seconds: Int) {
+    if (seconds !in 0..10) return
+    preferences.edit().putInt("alert_loop_delay_seconds", seconds).apply()
+    alerts.setLoopDelaySeconds(seconds)
+    _uiState.update { it.copy(alertLoopDelaySeconds = seconds) }
   }
 
   fun resetSessionData() {

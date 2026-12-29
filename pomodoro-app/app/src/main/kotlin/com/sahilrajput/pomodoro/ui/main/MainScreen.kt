@@ -78,6 +78,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextAlign
@@ -173,6 +174,7 @@ fun MainScreen(
     onSetGradientSpeed = viewModel::setGradientAnimationSpeed,
     onSetMusicVolume = viewModel::setMusicVolume,
     onLongBreakIntervalChanged = viewModel::setLongBreakEvery,
+    onAlertLoopDelayChanged = viewModel::setAlertLoopDelaySeconds,
     onStopAlert = viewModel::stopAlert,
     onReset = viewModel::reset,
     onSelectDuration = viewModel::selectFocusDuration,
@@ -224,6 +226,7 @@ private fun MainScreenContent(
   onSetGradientSpeed: (Float) -> Unit,
   onSetMusicVolume: (Float) -> Unit,
   onLongBreakIntervalChanged: (Int) -> Unit,
+  onAlertLoopDelayChanged: (Int) -> Unit,
   onStopAlert: () -> Unit,
   onReset: () -> Unit,
   onSelectDuration: (Int) -> Unit,
@@ -377,6 +380,7 @@ private fun MainScreenContent(
           onSelectGradient = onSelectGradient,
           onSetGradientSpeed = onSetGradientSpeed,
           onLongBreakIntervalChanged = onLongBreakIntervalChanged,
+          onAlertLoopDelayChanged = onAlertLoopDelayChanged,
           onAutoStartChanged = onAutoStartChanged,
           onShortBreakMinutesChanged = onShortBreakMinutesChanged,
           onAlertSoundEnabledChanged = onAlertSoundEnabledChanged,
@@ -529,19 +533,30 @@ private fun TimerContent(
         style = MaterialTheme.typography.bodyMedium.copy(textDecoration = TextDecoration.Underline)
       )
     }
-    Row(
+    Column(
       modifier = Modifier.fillMaxWidth(),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
+      verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-      Text("Music", style = MaterialTheme.typography.labelMedium)
-      Slider(
-        value = state.musicVolume,
-        onValueChange = onSetMusicVolume,
-        valueRange = 0f..1f,
-        modifier = Modifier.weight(1f)
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        Text("Music", style = MaterialTheme.typography.labelMedium)
+        Slider(
+          value = state.musicVolume,
+          onValueChange = onSetMusicVolume,
+          valueRange = 0f..1f,
+          modifier = Modifier.weight(1f)
+        )
+        Text("${(state.musicVolume * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+      }
+      Text(
+        "* Linked to your device’s Music Volume.",
+        style = MaterialTheme.typography.bodySmall,
+        color = Color.LightGray,
+        fontStyle = FontStyle.Italic
       )
-      Text("${(state.musicVolume * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
     }
     Box(
       modifier = Modifier
@@ -755,6 +770,7 @@ private fun SettingsContent(
   onAutoStartChanged: (Boolean) -> Unit,
   onShortBreakMinutesChanged: (Int) -> Unit,
   onAlertSoundEnabledChanged: (Boolean) -> Unit,
+  onAlertLoopDelayChanged: (Int) -> Unit,
   onChooseAudio: () -> Unit,
   onUseDefaultAudio: () -> Unit,
   onTestAlertSound: () -> Unit,
@@ -886,6 +902,16 @@ private fun SettingsContent(
             ) { Text("Use default", maxLines = 1) }
           }
         }
+        Text(
+          "Delay between alert repeats: ${state.alertLoopDelaySeconds} sec",
+          style = MaterialTheme.typography.bodySmall
+        )
+        Slider(
+          value = state.alertLoopDelaySeconds.toFloat(),
+          onValueChange = { onAlertLoopDelayChanged(it.toInt()) },
+          valueRange = 0f..10f,
+          steps = 9
+        )
       }
     }
     OutlinedButton(
@@ -984,7 +1010,7 @@ private fun MainScreenPreview() {
     MainScreenContent(
       state = TimerUiState(),
       onStartPause = {}, onStartNextPhase = {}, onSetGradientSpeed = {}, onSetMusicVolume = {}, onLongBreakIntervalChanged = {}, onStopAlert = {}, onReset = {}, onSelectDuration = {}, onSelectCustomDuration = {}, onSelectGradient = {},
-      onAutoStartChanged = {}, onShortBreakMinutesChanged = {}, onAlertSoundEnabledChanged = {},
+      onAutoStartChanged = {}, onShortBreakMinutesChanged = {}, onAlertSoundEnabledChanged = {}, onAlertLoopDelayChanged = {},
       onChooseAudio = {}, onUseDefaultAudio = {}, onTestAlertSound = {}, onResetSessionData = {}, onChooseMusicFolder = {},
       onPlayPauseMusic = {}, onNextMusicTrack = {}, onPreviousMusicTrack = {}, onToggleShuffle = {},
       recordingFolderUri = null, onChooseRecordingFolder = {}, onStartRecording = {}, onStopRecording = {},
