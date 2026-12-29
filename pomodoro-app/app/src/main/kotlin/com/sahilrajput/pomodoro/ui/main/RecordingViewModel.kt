@@ -454,8 +454,10 @@ class RecordingViewModel(application: Application) : AndroidViewModel(applicatio
   fun setPlaybackSpeed(speed: Float) {
     val clampedSpeed = speed.coerceIn(0.5f, 10f)
     val player = mediaPlayer ?: return
+    val shouldKeepPlaying = _uiState.value.isPlaybackPlaying
     try {
       player.playbackParams = player.playbackParams.setSpeed(clampedSpeed)
+      if (!shouldKeepPlaying) player.pause()
       _uiState.update { it.copy(playbackSpeed = clampedSpeed) }
     } catch (_: IllegalStateException) {
       // Ignore speed changes while the selected audio is preparing or released.
