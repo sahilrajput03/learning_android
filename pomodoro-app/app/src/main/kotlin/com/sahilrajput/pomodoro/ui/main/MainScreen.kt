@@ -514,16 +514,28 @@ private fun TimerContent(
     val canReset = state.isRunning || state.phase != TimerPhase.Focus || state.remainingSeconds != state.focusDurationSeconds
     val canStartNextPhase = state.isRunning
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      if (canReset) OutlinedButton(onClick = onReset) { Text("Reset") }
+      if (canReset) OutlinedButton(
+        onClick = onReset,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+      ) { Text("Reset") }
       if (canStartNextPhase) {
-        OutlinedButton(onClick = onStartNextPhase) {
+        OutlinedButton(
+          onClick = onStartNextPhase,
+          contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+        ) {
           Text(if (state.phase == TimerPhase.Focus) "Start break" else "Start focusing")
         }
       }
-      OutlinedButton(onClick = onToggleFocusView) { Text("Focus view") }
+      OutlinedButton(
+        onClick = onToggleFocusView,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+      ) { Text("Focus view") }
     }
     if (state.isAlertPlaying) {
-      Button(onClick = onStopAlert) { Text("Stop ringing") }
+      Button(
+        onClick = onStopAlert,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+      ) { Text("Stop ringing") }
     }
     SessionMusicControls(
       state = state,
